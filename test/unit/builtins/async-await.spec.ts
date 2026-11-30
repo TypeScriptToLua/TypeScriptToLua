@@ -1027,6 +1027,71 @@ describe("try/catch in async function", () => {
             .expectToEqual(["caught: oops"]);
     });
 
+    test("rejected return await inside try falls through when catch does not return", () => {
+        util.testFunction`
+            let rejectLater!: (reason: string) => void;
+
+            function deferredPromise(): Promise<string> {
+                return new Promise((_, reject) => {
+                    rejectLater = (r) => reject(r);
+                });
+            }
+
+            async function fn(): Promise<string> {
+                try {
+                    return await deferredPromise();
+                } catch (e) {
+                    log('caught: ' + e);
+                }
+                log('after try');
+                return 'fallthrough';
+            }
+
+            const promise = fn();
+            rejectLater('oops');
+            promise.then(v => log(v));
+
+            return allLogs;
+        `
+            .setTsHeader(promiseTestLib)
+            .expectToEqual(["caught: oops", "after try", "fallthrough"]);
+    });
+
+    test("retry loop with return await inside try retries after rejection", () => {
+        util.testFunction`
+            let attempts = 0;
+            const pending: Array<ReturnType<typeof defer<string>>> = [];
+
+            function send(): Promise<string> {
+                attempts++;
+                const deferred = defer<string>();
+                pending.push(deferred);
+                return deferred.promise;
+            }
+
+            async function sendWithRetry(): Promise<string> {
+                while (true) {
+                    try {
+                        return await send();
+                    } catch (e) {
+                        log('retry after: ' + e);
+                    }
+                }
+            }
+
+            const promise = sendWithRetry();
+            pending[0].reject('first failed');
+            if (pending[1]) {
+                pending[1].resolve('second ok');
+            }
+            promise.then(v => log(v));
+
+            return [...allLogs, attempts];
+        `
+            .setTsHeader(promiseTestLib)
+            .expectToEqual(["retry after: first failed", "second ok", 2]);
+    });
+
     // https://github.com/TypeScriptToLua/TypeScriptToLua/issues/1706
     util.testEachVersion(
         "break inside try in async loop (#1706)",

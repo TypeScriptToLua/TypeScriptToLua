@@ -83,17 +83,20 @@ export const transformReturnStatement: FunctionVisitor<ts.ReturnStatement> = (st
 
     if (asyncTryScope) {
         asyncTryScope.asyncTryHasReturn = true;
-        const stmts: lua.Statement[] = [
-            lua.createAssignmentStatement(
-                lua.createIdentifier("____hasReturned"),
-                lua.createBooleanLiteral(true),
-                statement
-            ),
-        ];
+        const stmts: lua.Statement[] = [];
+        // Evaluate the return value before setting the flag: if the expression throws (e.g. a rejected await),
+        // the catch clause runs and the function must not be treated as returned.
         if (statement.expression) {
             const returnValue = transformReturnExpressionForTryCatch(context, statement.expression);
             stmts.push(lua.createAssignmentStatement(lua.createIdentifier("____returnValue"), returnValue, statement));
         }
+        stmts.push(
+            lua.createAssignmentStatement(
+                lua.createIdentifier("____hasReturned"),
+                lua.createBooleanLiteral(true),
+                statement
+            )
+        );
         stmts.push(lua.createReturnStatement([], statement));
         return stmts;
     }

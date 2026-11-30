@@ -1,9 +1,17 @@
 // Insertion-ordered Map using flat arrays with tombstone deletion and
 // V8-style version chain compaction. Deleted entries become nil (tombstones);
 // iterators skip them via idx++. Compaction creates new arrays and links
-// old → new at index 0; iterators transition lazily by adjusting their
-// index (subtracting holes before current position). A finished iterator
-// parks idx at Infinity so later inserts can't revive it.
+// old → new at index 0; iterators transition lazily by looking up their
+// new index in the old array. A finished iterator parks idx at Infinity so
+// later inserts can't revive it.
+//
+// An obsolete array is never read for data again (iterators transition
+// before reading), so like V8 its slots are reused: slot i holds the new
+// index of the position following i, or index 1 holds
+// CLEARED_TABLE_SENTINEL after clear(). These stay in Lua's array part.
+//
+// Unlike V8, which lists removed hole positions and counts those before the
+// iterator, this direct mapping makes each transition O(1).
 //
 // Using integer-indexed arrays (orderedKeys/orderedValues) for the insertion
 // order leverages Lua's array part: sequential integer keys are stored in
@@ -13,25 +21,19 @@
 // Based on V8's OrderedHashTable (ordered-hash-table.cc: Rehash, Clear, Transition):
 //   https://chromium.googlesource.com/v8/v8/+/main/src/objects/ordered-hash-table.cc
 
-// Written by clear() at obsolete[-1], where compact() stores hole positions (>= 1).
+// Written by clear() at obsolete[1], where compact() stores a new index (>= 1).
 // V8 kClearedTableSentinel: https://chromium.googlesource.com/v8/v8/+/c7c19254deff6b77a73c80e1b47f131b0162a13b/src/objects/ordered-hash-table.h#204
 const CLEARED_TABLE_SENTINEL = -1;
+
+// Lua tables reject NaN as an index, so keyIndex files a NaN key under this placeholder.
+const NAN_KEY = {};
 
 // V8 OrderedHashTableIterator::Transition (0-based there, 1-based here):
 // https://chromium.googlesource.com/v8/v8/+/c7c19254deff6b77a73c80e1b47f131b0162a13b/src/objects/ordered-hash-table.cc#1448
 function transitionIndex(this: void, obsolete: LuaTable<number, unknown>, idx: number): number {
-    if (obsolete.get(-1) === CLEARED_TABLE_SENTINEL) {
-        return idx === Infinity ? idx : 1; // exhausted iterators stay done
-    }
-    let adj = 0;
-    let h = 1;
-    while (true) {
-        const holePos = obsolete.get(-h) as number | undefined;
-        if (holePos === undefined || holePos >= idx) break;
-        adj++;
-        h++;
-    }
-    return idx - adj;
+    if (idx === Infinity) return idx; // exhausted iterators stay done
+    if (idx === 1 || obsolete.get(1) === CLEARED_TABLE_SENTINEL) return 1;
+    return obsolete.get(idx - 1) as number;
 }
 
 export class Map<K extends AnyNotNil, V> {
@@ -41,7 +43,7 @@ export class Map<K extends AnyNotNil, V> {
     public size = 0;
 
     // Flat array storage (1-based indices for Lua)
-    private keyIndex = new LuaTable<K, number>();
+    private keyIndex = new LuaTable<AnyNotNil, number>();
     private orderedKeys = new LuaTable<number, K>();
     private orderedValues = new LuaTable<number, V>();
     private nextSlot = 1;
@@ -79,7 +81,7 @@ export class Map<K extends AnyNotNil, V> {
         this.keyIndex = new LuaTable();
         this.orderedKeys = new LuaTable();
         this.orderedValues = new LuaTable();
-        oldKeys.set(-1, CLEARED_TABLE_SENTINEL);
+        oldKeys.set(1, CLEARED_TABLE_SENTINEL);
         oldKeys.set(0, this.orderedKeys);
         oldValues.set(0, this.orderedValues);
         this.nextSlot = 1;
@@ -88,11 +90,12 @@ export class Map<K extends AnyNotNil, V> {
     }
 
     public delete(key: K): boolean {
-        const idx = this.keyIndex.get(key);
+        const indexKey = key !== key ? NAN_KEY : key;
+        const idx = this.keyIndex.get(indexKey);
         if (idx === undefined) return false;
         this.size--;
         this.deletedCount++;
-        this.keyIndex.delete(key);
+        this.keyIndex.delete(indexKey);
         this.orderedKeys.delete(idx);
         this.orderedValues.delete(idx);
 
@@ -110,38 +113,42 @@ export class Map<K extends AnyNotNil, V> {
     // integer indices (array part), normal inserts rarely touch the hash
     // part, so rehash won't trigger naturally to reclaim the space.
     //
-    // V8-style: copy live entries to new arrays, record hole positions in
-    // the old array at negative indices, link old[0] → new. Active iterators
-    // hold old arrays and transition lazily on next() by adjusting their
-    // index (subtracting holes before current position).
+    // V8-style: copy live entries to new arrays, link old[0] → new. Active
+    // iterators hold old arrays and transition lazily on next() by reading
+    // their new index from old[idx - 1].
     //
-    // Index 0 and negative indices go to Lua's hash part (not array part),
-    // so they don't conflict with the 1-based data entries.
+    // keyIndex is rebuilt as well, like V8's Rehash allocating fresh hash
+    // buckets: a table that once held many keys keeps its capacity, and Lua
+    // 5.5 no longer shrinks the array part on an unrelated rehash.
+    //
+    // Index 0 goes to Lua's hash part, so it doesn't conflict with the
+    // 1-based entries.
     private compact(): void {
         const oldKeys = this.orderedKeys;
         const oldValues = this.orderedValues;
         const oldNextSlot = this.nextSlot;
         const newKeys = new LuaTable<number, K>();
         const newValues = new LuaTable<number, V>();
+        const newKeyIndex = new LuaTable<AnyNotNil, number>();
+        const transitions = oldKeys as LuaTable<number, unknown>;
         let newSlot = 1;
-        let holeCount = 0;
 
         for (let i = 1; i < oldNextSlot; i++) {
             const k = oldKeys.get(i);
             if (k !== undefined) {
                 newKeys.set(newSlot, k);
                 newValues.set(newSlot, oldValues.get(i));
-                this.keyIndex.set(k, newSlot);
+                newKeyIndex.set(k !== k ? NAN_KEY : k, newSlot);
                 newSlot++;
-            } else {
-                holeCount++;
-                oldKeys.set(-holeCount, i as any);
             }
+            // Slot i was just read, so it can now hold the new index of position i + 1
+            transitions.set(i, newSlot);
         }
 
         oldKeys.set(0, newKeys as any);
         oldValues.set(0, newValues as any);
 
+        this.keyIndex = newKeyIndex;
         this.orderedKeys = newKeys;
         this.orderedValues = newValues;
         this.nextSlot = newSlot;
@@ -150,30 +157,32 @@ export class Map<K extends AnyNotNil, V> {
 
     public forEach(callback: (value: V, key: K, map: Map<K, V>) => any): void {
         for (const key of this.keys()) {
-            callback(this.orderedValues.get(this.keyIndex.get(key)), key, this);
+            callback(this.orderedValues.get(this.keyIndex.get(key !== key ? NAN_KEY : key)), key, this);
         }
     }
 
     public get(key: K): V | undefined {
-        const idx = this.keyIndex.get(key);
+        const idx = this.keyIndex.get(key !== key ? NAN_KEY : key);
         if (idx === undefined) return undefined;
         return this.orderedValues.get(idx);
     }
 
     public has(key: K): boolean {
-        return this.keyIndex.get(key) !== undefined;
+        return this.keyIndex.get(key !== key ? NAN_KEY : key) !== undefined;
     }
 
     public set(key: K, value: V): this {
-        const existingIdx = this.keyIndex.get(key);
+        const indexKey = key !== key ? NAN_KEY : key;
+        const existingIdx = this.keyIndex.get(indexKey);
         if (existingIdx !== undefined) {
             this.orderedValues.set(existingIdx, value);
         } else {
             this.size++;
             const idx = this.nextSlot;
             this.nextSlot = idx + 1;
-            this.keyIndex.set(key, idx);
-            this.orderedKeys.set(idx, key);
+            this.keyIndex.set(indexKey, idx);
+            // JS stores -0 as +0
+            this.orderedKeys.set(idx, indexKey === 0 ? (0 as unknown as K) : key);
             this.orderedValues.set(idx, value);
         }
         return this;

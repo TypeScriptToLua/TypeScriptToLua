@@ -1,3 +1,4 @@
+import * as tstl from "../../../src";
 import * as util from "../../util";
 
 test("map constructor", () => {
@@ -627,29 +628,22 @@ describe("map iterator stress (v8-style)", () => {
     });
 });
 
-// Lua tables don't shrink when entries are set to nil — they only resize on
-// the next insert that exhausts all free hash nodes (luaH_newkey → getfreepos
-// → rehash). Keys 1..10000 go to the array part (positive integers, >50%
-// density). After deleting all, the array part stays allocated. Inserting -1
-// (negative → hash part, which is empty/dummy after only positive keys)
-// triggers rehash via the isdummy(t) check in luaH_newkey, causing
-// computesizes to recalculate: 0 live integer keys → array shrinks to 0.
-// Compaction during deletion already replaces orderedKeys/orderedValues
-// with fresh arrays; the insert triggers rehash on the remaining keyIndex.
-// See: https://github.com/lua/lua/blob/master/ltable.c (luaH_newkey, rehash, computesizes)
+// Lua tables don't shrink when entries are set to nil, and whether a later
+// rehash shrinks them depends on the Lua version (5.5 keeps the array part
+// unless a new array index is inserted). Compaction during deletion replaces
+// keyIndex/orderedKeys/orderedValues with fresh tables instead, so nothing
+// relies on Lua shrinking a table in place.
 describe("map memory", () => {
-    test("deleting keys should not leak memory", () => {
-        const result = util.testFunction`
-            /** @noSelf */ declare function collectgarbage(opt?: string): number;
+    util.testEachVersion(
+        "deleting keys should not leak memory",
+        () =>
+            util.testFunction`
             collectgarbage("collect");
             const baseline = collectgarbage("count");
 
             const map = new Map<number, number>();
             for (let i = 1; i <= 10000; i++) map.set(i, i);
             for (let i = 1; i <= 10000; i++) map.delete(i);
-            // Trigger Lua table rehash to shrink internal tables (see comment above)
-            map.set(-1, -1);
-            map.delete(-1);
 
             collectgarbage("collect");
             const after = collectgarbage("count");
@@ -658,10 +652,12 @@ describe("map memory", () => {
                 size: map.size,
                 retained: Math.floor(after - baseline),
             };
-        `.getLuaExecutionResult();
-        expect(result.size).toBe(0);
-        expect(result.retained).toBe(0);
-    });
+        `.setTsHeader("/** @noSelf */ declare function collectgarbage(opt?: string): number;"),
+        {
+            ...util.expectEachVersionExceptJit(builder => builder.expectToEqual({ size: 0, retained: 0 })),
+            [tstl.LuaTarget.Lua50]: false, // no collectgarbage("count")
+        }
+    );
 });
 
 describe("Map.groupBy", () => {
@@ -706,4 +702,65 @@ describe("Map.groupBy", () => {
             high: [3, 4, 5],
         });
     });
+});
+
+// Keys that collide with internals: -1 marks an old array as cleared, 1 is the smallest new index stored in it,
+// index 0 links it to its replacement, Infinity marks a finished iterator, and NaN cannot index a Lua table.
+// false and "" are falsy but must not be taken for an empty slot. JS stores -0 as +0; the literal -0 is
+// an integer zero in Lua 5.3+, so -(0 / 1) covers a float -0 there.
+for (const first of ["-1", "0", "1", "Infinity", "-Infinity", "NaN", "false", '""', "-0", "-(0 / 1)"]) {
+    util.testEachVersion(
+        `for-of keeps iterating after delete-triggered compaction when the first key is ${first}`,
+        () => util.testFunction`
+            const first: number | boolean | string = ${first};
+            const same = (a: unknown, b: unknown) => a === b || (Number.isNaN(a) && Number.isNaN(b));
+            const map = new Map<number | boolean | string, string>([[first, "a"], [10, "b"], [20, "c"], [30, "d"], [40, "e"]]);
+            const seen: Array<number | boolean | string> = [];
+            for (const [key] of map) {
+                seen.push(key);
+                if (same(key, first)) {
+                    map.delete(10);
+                    map.delete(20);
+                    map.delete(30);
+                    map.set(50, "f");
+                }
+            }
+            map.set(first, "g");
+            const firstSeen = seen[0];
+            return {
+                firstSeen: same(firstSeen, first),
+                firstSeenPositive: typeof firstSeen === "number" && 1 / firstSeen > 0,
+                firstSeenText: firstSeen === 0 ? String(firstSeen) : undefined,
+                restSeen: seen.slice(1),
+                size: map.size,
+                value: map.get(first),
+                deleted: map.delete(first),
+                has: map.has(first),
+            };
+        `,
+        util.expectEachVersionExceptJit(builder => builder.expectToMatchJsResult())
+    );
+}
+
+test("NaN works as a key", () => {
+    util.testFunction`
+        const map = new Map<number, string>([[1, "a"], [NaN, "b"], [2, "c"]]);
+        map.set(NaN, "d");
+        const keys = [...map.keys()].map(key => (Number.isNaN(key) ? "NaN" : key));
+        const forEachSeen: string[] = [];
+        map.forEach((value, key) => forEachSeen.push(value + (Number.isNaN(key) ? "NaN" : key)));
+        const before = { size: map.size, value: map.get(NaN), has: map.has(NaN), keys, forEachSeen };
+        const deleted = map.delete(NaN);
+        return { before, deleted, has: map.has(NaN), size: map.size, deletedAgain: map.delete(NaN) };
+    `.expectToMatchJsResult();
+});
+
+// The literal -0 is an integer zero in Lua 5.3+, so build a float -0 at runtime.
+test("-0 and 0 are the same key", () => {
+    util.testFunction`
+        const negativeZero = -(0 / 1);
+        const map = new Map<number, string>([[negativeZero, "a"]]);
+        map.set(0, "b");
+        return { size: map.size, value: map.get(negativeZero), zeroValue: map.get(0) };
+    `.expectToMatchJsResult();
 });

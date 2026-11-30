@@ -4,19 +4,13 @@
 const CLEARED_TABLE_SENTINEL = -1;
 
 // Same as Map.ts.
+const NAN_KEY = {};
+
+// Same as Map.ts.
 function transitionIndex(this: void, obsolete: LuaTable<number, unknown>, idx: number): number {
-    if (obsolete.get(-1) === CLEARED_TABLE_SENTINEL) {
-        return idx === Infinity ? idx : 1; // exhausted iterators stay done
-    }
-    let adj = 0;
-    let h = 1;
-    while (true) {
-        const holePos = obsolete.get(-h) as number | undefined;
-        if (holePos === undefined || holePos >= idx) break;
-        adj++;
-        h++;
-    }
-    return idx - adj;
+    if (idx === Infinity) return idx; // exhausted iterators stay done
+    if (idx === 1 || obsolete.get(1) === CLEARED_TABLE_SENTINEL) return 1;
+    return obsolete.get(idx - 1) as number;
 }
 
 export class Set<T extends AnyNotNil> {
@@ -26,7 +20,7 @@ export class Set<T extends AnyNotNil> {
     public size = 0;
 
     // Flat array storage (1-based indices for Lua)
-    private keyIndex = new LuaTable<T, number>();
+    private keyIndex = new LuaTable<AnyNotNil, number>();
     private orderedKeys = new LuaTable<number, T>();
     private nextSlot = 1;
     private deletedCount = 0;
@@ -58,8 +52,10 @@ export class Set<T extends AnyNotNil> {
             this.size++;
             const idx = this.nextSlot;
             this.nextSlot = idx + 1;
-            this.keyIndex.set(value, idx);
-            this.orderedKeys.set(idx, value);
+            const indexKey = value !== value ? NAN_KEY : value;
+            this.keyIndex.set(indexKey, idx);
+            // JS stores -0 as +0
+            this.orderedKeys.set(idx, indexKey === 0 ? (0 as unknown as T) : value);
         }
         return this;
     }
@@ -69,7 +65,7 @@ export class Set<T extends AnyNotNil> {
         const oldKeys = this.orderedKeys as LuaTable<number, unknown>;
         this.keyIndex = new LuaTable();
         this.orderedKeys = new LuaTable();
-        oldKeys.set(-1, CLEARED_TABLE_SENTINEL);
+        oldKeys.set(1, CLEARED_TABLE_SENTINEL);
         oldKeys.set(0, this.orderedKeys);
         this.nextSlot = 1;
         this.size = 0;
@@ -77,11 +73,12 @@ export class Set<T extends AnyNotNil> {
     }
 
     public delete(value: T): boolean {
-        const idx = this.keyIndex.get(value);
+        const indexKey = value !== value ? NAN_KEY : value;
+        const idx = this.keyIndex.get(indexKey);
         if (idx === undefined) return false;
         this.size--;
         this.deletedCount++;
-        this.keyIndex.delete(value);
+        this.keyIndex.delete(indexKey);
         this.orderedKeys.delete(idx);
 
         if (this.deletedCount > this.size) {
@@ -95,23 +92,24 @@ export class Set<T extends AnyNotNil> {
         const oldKeys = this.orderedKeys;
         const oldNextSlot = this.nextSlot;
         const newKeys = new LuaTable<number, T>();
+        const newKeyIndex = new LuaTable<AnyNotNil, number>();
+        const transitions = oldKeys as LuaTable<number, unknown>;
         let newSlot = 1;
-        let holeCount = 0;
 
         for (let i = 1; i < oldNextSlot; i++) {
             const k = oldKeys.get(i);
             if (k !== undefined) {
                 newKeys.set(newSlot, k);
-                this.keyIndex.set(k, newSlot);
+                newKeyIndex.set(k !== k ? NAN_KEY : k, newSlot);
                 newSlot++;
-            } else {
-                holeCount++;
-                oldKeys.set(-holeCount, i as any);
             }
+            // Slot i was just read, so it can now hold the new index of position i + 1
+            transitions.set(i, newSlot);
         }
 
         oldKeys.set(0, newKeys as any);
 
+        this.keyIndex = newKeyIndex;
         this.orderedKeys = newKeys;
         this.nextSlot = newSlot;
         this.deletedCount = 0;
@@ -124,7 +122,7 @@ export class Set<T extends AnyNotNil> {
     }
 
     public has(value: T): boolean {
-        return this.keyIndex.get(value) !== undefined;
+        return this.keyIndex.get(value !== value ? NAN_KEY : value) !== undefined;
     }
 
     public [Symbol.iterator](): IterableIterator<T> {

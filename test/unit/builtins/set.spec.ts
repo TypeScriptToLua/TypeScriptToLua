@@ -1,3 +1,4 @@
+import * as tstl from "../../../src";
 import * as util from "../../util";
 
 test("set constructor", () => {
@@ -603,22 +604,19 @@ describe("set iterator stress (v8-style)", () => {
     });
 });
 
-// See map.spec.ts "map memory" describe block for detailed explanation of
-// the Lua table rehash trick with negative keys.
-// https://github.com/lua/lua/blob/master/ltable.c (luaH_newkey, rehash, computesizes)
+// See map.spec.ts "map memory" describe block for why compaction replaces
+// the internal tables rather than relying on Lua shrinking them.
 describe("set memory", () => {
-    test("deleting values should not leak memory", () => {
-        const result = util.testFunction`
-            /** @noSelf */ declare function collectgarbage(opt?: string): number;
+    util.testEachVersion(
+        "deleting values should not leak memory",
+        () =>
+            util.testFunction`
             collectgarbage("collect");
             const baseline = collectgarbage("count");
 
             const set = new Set<number>();
             for (let i = 1; i <= 10000; i++) set.add(i);
             for (let i = 1; i <= 10000; i++) set.delete(i);
-            // Trigger Lua table rehash to shrink internal tables
-            set.add(-1);
-            set.delete(-1);
 
             collectgarbage("collect");
             const after = collectgarbage("count");
@@ -627,10 +625,12 @@ describe("set memory", () => {
                 size: set.size,
                 retained: Math.floor(after - baseline),
             };
-        `.getLuaExecutionResult();
-        expect(result.size).toBe(0);
-        expect(result.retained).toBe(0);
-    });
+        `.setTsHeader("/** @noSelf */ declare function collectgarbage(opt?: string): number;"),
+        {
+            ...util.expectEachVersionExceptJit(builder => builder.expectToEqual({ size: 0, retained: 0 })),
+            [tstl.LuaTarget.Lua50]: false, // no collectgarbage("count")
+        }
+    );
 });
 
 test("instanceof Set without creating set", () => {
@@ -856,4 +856,64 @@ describe("new ECMAScript Set methods", () => {
             set2DisjointFromSet1: true,
         });
     });
+});
+
+// Values that collide with internals: -1 marks an old array as cleared, 1 is the smallest new index stored in it,
+// index 0 links it to its replacement, Infinity marks a finished iterator, and NaN cannot index a Lua table.
+// false and "" are falsy but must not be taken for an empty slot. JS stores -0 as +0; the literal -0 is
+// an integer zero in Lua 5.3+, so -(0 / 1) covers a float -0 there.
+for (const first of ["-1", "0", "1", "Infinity", "-Infinity", "NaN", "false", '""', "-0", "-(0 / 1)"]) {
+    util.testEachVersion(
+        `for-of keeps iterating after delete-triggered compaction when the first value is ${first}`,
+        () => util.testFunction`
+            const first: number | boolean | string = ${first};
+            const same = (a: unknown, b: unknown) => a === b || (Number.isNaN(a) && Number.isNaN(b));
+            const set = new Set<number | boolean | string>([first, 10, 20, 30, 40]);
+            const seen: Array<number | boolean | string> = [];
+            for (const value of set) {
+                seen.push(value);
+                if (same(value, first)) {
+                    set.delete(10);
+                    set.delete(20);
+                    set.delete(30);
+                    set.add(50);
+                }
+            }
+            set.add(first);
+            const firstSeen = seen[0];
+            return {
+                firstSeen: same(firstSeen, first),
+                firstSeenPositive: typeof firstSeen === "number" && 1 / firstSeen > 0,
+                firstSeenText: firstSeen === 0 ? String(firstSeen) : undefined,
+                restSeen: seen.slice(1),
+                size: set.size,
+                deleted: set.delete(first),
+                has: set.has(first),
+            };
+        `,
+        util.expectEachVersionExceptJit(builder => builder.expectToMatchJsResult())
+    );
+}
+
+test("NaN works as a value", () => {
+    util.testFunction`
+        const set = new Set<number>([1, NaN, 2]);
+        set.add(NaN);
+        const values = [...set.values()].map(value => (Number.isNaN(value) ? "NaN" : value));
+        const forEachSeen: Array<number | string> = [];
+        set.forEach(value => forEachSeen.push(Number.isNaN(value) ? "NaN" : value));
+        const before = { size: set.size, has: set.has(NaN), values, forEachSeen };
+        const deleted = set.delete(NaN);
+        return { before, deleted, has: set.has(NaN), size: set.size, deletedAgain: set.delete(NaN) };
+    `.expectToMatchJsResult();
+});
+
+// The literal -0 is an integer zero in Lua 5.3+, so build a float -0 at runtime.
+test("-0 and 0 are the same value", () => {
+    util.testFunction`
+        const negativeZero = -(0 / 1);
+        const set = new Set<number>([negativeZero]);
+        set.add(0);
+        return { size: set.size, has: set.has(negativeZero), hasZero: set.has(0) };
+    `.expectToMatchJsResult();
 });

@@ -1,13 +1,29 @@
+// See Map.ts for design overview and V8 source references.
+
+// Same as Map.ts.
+const CLEARED_TABLE_SENTINEL = -1;
+
+// Same as Map.ts.
+const NAN_KEY = {};
+
+// Same as Map.ts.
+function transitionIndex(this: void, obsolete: LuaTable<number, unknown>, idx: number): number {
+    if (idx === Infinity) return idx; // exhausted iterators stay done
+    if (idx === 1 || obsolete.get(1) === CLEARED_TABLE_SENTINEL) return 1;
+    return obsolete.get(idx - 1) as number;
+}
+
 export class Set<T extends AnyNotNil> {
     public static [Symbol.species] = Set;
     public [Symbol.toStringTag] = "Set";
 
     public size = 0;
 
-    private firstKey: T | undefined;
-    private lastKey: T | undefined;
-    private nextKey = new LuaTable<T, T>();
-    private previousKey = new LuaTable<T, T>();
+    // Flat array storage (1-based indices for Lua)
+    private keyIndex = new LuaTable<AnyNotNil, number>();
+    private orderedKeys = new LuaTable<number, T>();
+    private nextSlot = 1;
+    private deletedCount = 0;
 
     constructor(values?: Iterable<T> | T[]) {
         if (values === undefined) return;
@@ -32,59 +48,71 @@ export class Set<T extends AnyNotNil> {
     }
 
     public add(value: T): Set<T> {
-        const isNewValue = !this.has(value);
-        if (isNewValue) {
+        if (!this.has(value)) {
             this.size++;
+            const idx = this.nextSlot;
+            this.nextSlot = idx + 1;
+            const indexKey = value !== value ? NAN_KEY : value;
+            this.keyIndex.set(indexKey, idx);
+            // JS stores -0 as +0
+            this.orderedKeys.set(idx, indexKey === 0 ? (0 as unknown as T) : value);
         }
-
-        // Do order bookkeeping
-        if (this.firstKey === undefined) {
-            this.firstKey = value;
-            this.lastKey = value;
-        } else if (isNewValue) {
-            this.nextKey.set(this.lastKey!, value);
-            this.previousKey.set(value, this.lastKey!);
-            this.lastKey = value;
-        }
-
         return this;
     }
 
+    // See Map.clear().
     public clear(): void {
-        this.nextKey = new LuaTable();
-        this.previousKey = new LuaTable();
-        this.firstKey = undefined;
-        this.lastKey = undefined;
+        const oldKeys = this.orderedKeys as LuaTable<number, unknown>;
+        this.keyIndex = new LuaTable();
+        this.orderedKeys = new LuaTable();
+        oldKeys.set(1, CLEARED_TABLE_SENTINEL);
+        oldKeys.set(0, this.orderedKeys);
+        this.nextSlot = 1;
         this.size = 0;
+        this.deletedCount = 0;
     }
 
     public delete(value: T): boolean {
-        const contains = this.has(value);
-        if (contains) {
-            this.size--;
+        const indexKey = value !== value ? NAN_KEY : value;
+        const idx = this.keyIndex.get(indexKey);
+        if (idx === undefined) return false;
+        this.size--;
+        this.deletedCount++;
+        this.keyIndex.delete(indexKey);
+        this.orderedKeys.delete(idx);
 
-            // Do order bookkeeping
-            const next = this.nextKey.get(value);
-            const previous = this.previousKey.get(value);
-            if (next !== undefined && previous !== undefined) {
-                this.nextKey.set(previous, next);
-                this.previousKey.set(next, previous);
-            } else if (next !== undefined) {
-                this.firstKey = next;
-                this.previousKey.set(next, undefined!);
-            } else if (previous !== undefined) {
-                this.lastKey = previous;
-                this.nextKey.set(previous, undefined!);
-            } else {
-                this.firstKey = undefined;
-                this.lastKey = undefined;
+        if (this.deletedCount > this.size) {
+            this.compact();
+        }
+        return true;
+    }
+
+    // See Map.compact() for design explanation.
+    private compact(): void {
+        const oldKeys = this.orderedKeys;
+        const oldNextSlot = this.nextSlot;
+        const newKeys = new LuaTable<number, T>();
+        const newKeyIndex = new LuaTable<AnyNotNil, number>();
+        const transitions = oldKeys as LuaTable<number, unknown>;
+        let newSlot = 1;
+
+        for (let i = 1; i < oldNextSlot; i++) {
+            const k = oldKeys.get(i);
+            if (k !== undefined) {
+                newKeys.set(newSlot, k);
+                newKeyIndex.set(k !== k ? NAN_KEY : k, newSlot);
+                newSlot++;
             }
-
-            this.nextKey.set(value, undefined!);
-            this.previousKey.set(value, undefined!);
+            // Slot i was just read, so it can now hold the new index of position i + 1
+            transitions.set(i, newSlot);
         }
 
-        return contains;
+        oldKeys.set(0, newKeys as any);
+
+        this.keyIndex = newKeyIndex;
+        this.orderedKeys = newKeys;
+        this.nextSlot = newSlot;
+        this.deletedCount = 0;
     }
 
     public forEach(callback: (value: T, key: T, set: Set<T>) => any): void {
@@ -94,7 +122,7 @@ export class Set<T extends AnyNotNil> {
     }
 
     public has(value: T): boolean {
-        return this.nextKey.get(value) !== undefined || this.lastKey === value;
+        return this.keyIndex.get(value !== value ? NAN_KEY : value) !== undefined;
     }
 
     public [Symbol.iterator](): IterableIterator<T> {
@@ -102,64 +130,82 @@ export class Set<T extends AnyNotNil> {
     }
 
     public entries(): IterableIterator<[T, T]> {
-        const getFirstKey = () => this.firstKey;
-        const nextKey = this.nextKey;
-        let key: T | undefined;
-        let started = false;
+        let keys = this.orderedKeys;
+        const set = this; // eslint-disable-line @typescript-eslint/no-this-alias
+        let idx = 1;
         return {
             [Symbol.iterator](): IterableIterator<[T, T]> {
                 return this;
             },
             next(): IteratorResult<[T, T]> {
-                if (!started) {
-                    started = true;
-                    key = getFirstKey();
-                } else {
-                    key = nextKey.get(key!);
+                while (keys.get(0) !== undefined) {
+                    idx = transitionIndex(keys as LuaTable<number, unknown>, idx);
+                    keys = keys.get(0) as any;
                 }
-                return { done: !key, value: [key!, key!] as [T, T] };
+                while (idx < set.nextSlot && keys.get(idx) === undefined) {
+                    idx++;
+                }
+                if (idx >= set.nextSlot) {
+                    idx = Infinity;
+                    return { done: true, value: undefined! };
+                }
+                const val = keys.get(idx);
+                idx++;
+                return { done: false, value: [val, val] as [T, T] };
             },
         };
     }
 
     public keys(): IterableIterator<T> {
-        const getFirstKey = () => this.firstKey;
-        const nextKey = this.nextKey;
-        let key: T | undefined;
-        let started = false;
+        let keys = this.orderedKeys;
+        const set = this; // eslint-disable-line @typescript-eslint/no-this-alias
+        let idx = 1;
         return {
             [Symbol.iterator](): IterableIterator<T> {
                 return this;
             },
             next(): IteratorResult<T> {
-                if (!started) {
-                    started = true;
-                    key = getFirstKey();
-                } else {
-                    key = nextKey.get(key!);
+                while (keys.get(0) !== undefined) {
+                    idx = transitionIndex(keys as LuaTable<number, unknown>, idx);
+                    keys = keys.get(0) as any;
                 }
-                return { done: !key, value: key! };
+                while (idx < set.nextSlot && keys.get(idx) === undefined) {
+                    idx++;
+                }
+                if (idx >= set.nextSlot) {
+                    idx = Infinity;
+                    return { done: true, value: undefined! };
+                }
+                const val = keys.get(idx);
+                idx++;
+                return { done: false, value: val };
             },
         };
     }
 
     public values(): IterableIterator<T> {
-        const getFirstKey = () => this.firstKey;
-        const nextKey = this.nextKey;
-        let key: T | undefined;
-        let started = false;
+        let keys = this.orderedKeys;
+        const set = this; // eslint-disable-line @typescript-eslint/no-this-alias
+        let idx = 1;
         return {
             [Symbol.iterator](): IterableIterator<T> {
                 return this;
             },
             next(): IteratorResult<T> {
-                if (!started) {
-                    started = true;
-                    key = getFirstKey();
-                } else {
-                    key = nextKey.get(key!);
+                while (keys.get(0) !== undefined) {
+                    idx = transitionIndex(keys as LuaTable<number, unknown>, idx);
+                    keys = keys.get(0) as any;
                 }
-                return { done: !key, value: key! };
+                while (idx < set.nextSlot && keys.get(idx) === undefined) {
+                    idx++;
+                }
+                if (idx >= set.nextSlot) {
+                    idx = Infinity;
+                    return { done: true, value: undefined! };
+                }
+                const val = keys.get(idx);
+                idx++;
+                return { done: false, value: val };
             },
         };
     }

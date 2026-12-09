@@ -445,6 +445,24 @@ test.each([
 });
 
 test.each([
+    { array: [true, false, true], start: 0, deleteCount: 1 },
+    { array: [false, true, false, false], start: 1, deleteCount: 1 },
+    { array: [true, false], start: 0, deleteCount: 0, newElements: [true] },
+    { array: [true, false, false, true], start: 0, deleteCount: 2, newElements: [false] },
+])("array.splice keeps false elements (%p)", ({ array, start, deleteCount, newElements = [] }) => {
+    const newElementsCode = newElements.length > 0 ? ", " + util.formatCode(...newElements) : "";
+    util.testFunction`
+        const array: boolean[] = ${util.formatCode(array)};
+        const removed = array.splice(${start}, ${deleteCount}${newElementsCode});
+        return { array, removed };
+    `.expectToMatchJsResult();
+});
+
+test("array.toSpliced keeps false elements", () => {
+    util.testExpression`[true, false, true].toSpliced(0, 1)`.expectToMatchJsResult();
+});
+
+test.each([
     { array: [], args: [[]] },
     { array: [1, 2, 3], args: [[]] },
     { array: [1, 2, 3], args: [[4]] },

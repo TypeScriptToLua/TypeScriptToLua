@@ -55,11 +55,7 @@ export function __TS__ArraySplice<T>(this: T[], ...args: any[]): T[] {
             const from = k + actualDeleteCount;
             const to = k + itemCount;
 
-            if (this[from - 1]) {
-                this[to - 1] = this[from - 1];
-            } else {
-                this[to - 1] = undefined!;
-            }
+            this[to - 1] = this[from - 1];
         }
         for (const k of $range(len - actualDeleteCount + itemCount + 1, len)) {
             this[k - 1] = undefined!;
@@ -69,11 +65,7 @@ export function __TS__ArraySplice<T>(this: T[], ...args: any[]): T[] {
             const from = k + actualDeleteCount;
             const to = k + itemCount;
 
-            if (this[from - 1]) {
-                this[to - 1] = this[from - 1];
-            } else {
-                this[to - 1] = undefined!;
-            }
+            this[to - 1] = this[from - 1];
         }
     }
 

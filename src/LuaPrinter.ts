@@ -23,7 +23,20 @@ const escapeStringMap: Record<string, string> = {
     "\0": "\\0",
 };
 
-export const escapeString = (value: string) => `"${value.replace(escapeStringRegExp, char => escapeStringMap[char])}"`;
+// eslint-disable-next-line no-control-regex
+const escapeStringControlRegExp = /[\x00-\x1F\x7F-\x9F]/g;
+
+// Control characters are escaped as decimal byte escapes (e.g. "\x80" -> "\\128").
+// Writing them literally would encode them as multi-byte UTF-8 sequences in the output
+// file, changing the string's value (see #1551). Printable characters, including
+// non-ASCII text, are left as-is so they are emitted as UTF-8.
+export const escapeString = (value: string) =>
+    `"${value
+        .replace(escapeStringRegExp, char => escapeStringMap[char])
+        .replace(escapeStringControlRegExp, char => {
+            const code = char.charCodeAt(0);
+            return `\\${code.toString().padStart(3, "0")}`;
+        })}"`;
 
 export const tstlHeader = "--[[ Generated with https://github.com/TypeScriptToLua/TypeScriptToLua ]]\n";
 

@@ -3,9 +3,10 @@
 import { __TS__Iterator } from "./Iterator";
 
 function arrayLikeStep(this: ArrayLike<unknown>, index: number): LuaMultiReturn<[number, unknown] | []> {
+    // array-like objects are 0-based, unlike Lua arrays
     index += 1;
     if (index > this.length) return $multi();
-    return $multi(index, this[index]);
+    return $multi(index, this[index - 1]);
 }
 
 const arrayLikeIterator: (

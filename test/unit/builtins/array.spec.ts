@@ -794,6 +794,21 @@ test("array.from with non-array iterable (#1576)", () => {
     `.expectToMatchJsResult();
 });
 
+test.each([
+    '{ length: 3, 0: "a", 1: "b", 2: "c" }',
+    "{ length: 3, 0: 10, 1: 20, 2: 30 }",
+    "{ 0: true, 1: false, length: 2 }",
+])("Array.from 0-based array-like (%p)", valueString => {
+    util.testExpression`Array.from(${valueString} as any)`.expectToMatchJsResult();
+});
+
+test.each([
+    '{ length: 3, 0: "a", 1: "b", 2: "c" }, (x: string) => x + x',
+    "{ length: 3, 0: 10, 1: 20, 2: 30 }, (x: number, i: number) => x + i",
+])("Array.from 0-based array-like with mapFn (%p)", valueString => {
+    util.testExpression`Array.from(${valueString} as any)`.expectToMatchJsResult();
+});
+
 // Array.of
 test.each(["1, 2, 3", "", "...[1, 2, 3], 4, 5, 6"])("Array.of(%p)", valueString => {
     util.testExpression`Array.of(${valueString})`.expectToMatchJsResult();

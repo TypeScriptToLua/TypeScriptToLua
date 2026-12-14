@@ -16,6 +16,10 @@ test.each([
     "Object.assign({}, undefined)",
     "Object.assign({}, null, undefined)",
     "Object.assign({ a: 1 }, false, { b: 2 })",
+    // a nil source must not cut off the ones after it
+    "Object.assign({}, null, { a: 1 })",
+    "Object.assign({}, undefined, { a: 1 })",
+    "Object.assign({ z: 0 }, null, { a: 1 }, undefined, { b: 2 })",
 ])("Object.assign skips non-object sources (%p)", expression => {
     util.testExpression(expression).expectToMatchJsResult();
 });

@@ -126,6 +126,8 @@ describe("in object literal", () => {
         "{ ...((true && { a: 1 }) as any) }",
         "{ a: 1, ...((false && { b: 2 }) as any) }",
         "{ ...(null as any), ...(undefined as any) }",
+        "{ ...(undefined as any), ...{ a: 1 } }",
+        "{ ...(null as any), b: 2 }",
     ])("of short-circuited operand (%p)", expression => {
         util.testExpression(expression).expectToMatchJsResult();
     });

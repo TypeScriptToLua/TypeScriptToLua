@@ -106,6 +106,28 @@ util.testEachVersion(
     util.expectEachVersionExceptJit(builder => builder.expectToMatchJsResult())
 );
 
+// Dividing math.log(x) by LN10 or LN2 is off by one ulp for many exact powers,
+// e.g. 2.9999999999999996 for Math.log10(1000)
+test.each([
+    "Math.log10(1000)",
+    "Math.log10(1e6)",
+    "Math.log10(1e15)",
+    "Math.log10(0.001)",
+    "Math.floor(Math.log10(1000)) + 1",
+    "Math.log2(2 ** 29)",
+    "Math.log2(2 ** 31)",
+    "Math.log2(2 ** -31)",
+    "Math.ceil(Math.log2(2 ** 29))",
+])("%s", code => {
+    util.testExpression(code).expectToMatchJsResult();
+});
+
+util.testEachVersion("Math.log10(1000)", () => util.testExpression`Math.log10(1000)`, {
+    ...util.expectEachVersionExceptJit(builder => builder.expectToMatchJsResult()),
+    // No single call is exact on every version, so universal keeps math.log(x) / LN10
+    [tstl.LuaTarget.Universal]: false,
+});
+
 util.testEachVersion(
     "Math.pow(3, 5)",
     () => util.testExpression`Math.pow(3, 5)`,

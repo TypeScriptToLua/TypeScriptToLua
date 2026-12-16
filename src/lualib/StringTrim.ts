@@ -1,5 +1,6 @@
+import { __TS__StringTrimEnd } from "./StringTrimEnd";
+import { __TS__StringTrimStart } from "./StringTrimStart";
+
 export function __TS__StringTrim(this: string): string {
-    // http://lua-users.org/wiki/StringTrim
-    const [result] = string.gsub(this, "^[%s\xA0\uFEFF]*(.-)[%s\xA0\uFEFF]*$", "%1");
-    return result;
+    return __TS__StringTrimEnd.call(__TS__StringTrimStart.call(this));
 }

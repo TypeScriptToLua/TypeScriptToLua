@@ -59,9 +59,32 @@ export function transformMathCall(
             return lua.createCallExpression(lua.createTableIndexExpression(math, method), params, node);
         }
 
-        // (math.log(x) / Math.LNe)
+        // Lua 5.2+: math.log(x, 10) and math.log(x, 2), which use C log10 and log2
+        // Lua 5.0, 5.1, LuaJIT and Luau: math.log10(x)
+        // Otherwise: (math.log(x) / Math.LNe), which can be off by one ulp (2.9999999999999996 for 1000)
         case "log10":
         case "log2": {
+            const takesBase =
+                context.luaTarget === LuaTarget.Lua52 ||
+                context.luaTarget === LuaTarget.Lua53 ||
+                context.luaTarget === LuaTarget.Lua54 ||
+                context.luaTarget === LuaTarget.Lua55;
+            if (takesBase) {
+                const base = lua.createNumericLiteral(expressionName === "log10" ? 10 : 2);
+                const log = lua.createTableIndexExpression(math, lua.createStringLiteral("log"));
+                return lua.createCallExpression(log, [params[0] ?? lua.createNilLiteral(), base], node);
+            }
+
+            const hasLog10 =
+                context.luaTarget === LuaTarget.Lua50 ||
+                context.luaTarget === LuaTarget.Lua51 ||
+                context.luaTarget === LuaTarget.LuaJIT ||
+                context.luaTarget === LuaTarget.Luau;
+            if (expressionName === "log10" && hasLog10) {
+                const log10 = lua.createTableIndexExpression(math, lua.createStringLiteral("log10"));
+                return lua.createCallExpression(log10, params, node);
+            }
+
             const log1 = lua.createTableIndexExpression(math, lua.createStringLiteral("log"));
             const logCall1 = lua.createCallExpression(log1, params);
             const e = lua.createNumericLiteral(expressionName === "log10" ? Math.LN10 : Math.LN2);

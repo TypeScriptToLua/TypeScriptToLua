@@ -257,6 +257,19 @@ test("Typescript 4.9 satisfies expression", () => {
 });
 
 test.each([
+    // Control characters must be emitted as decimal byte escapes, otherwise they would
+    // be encoded as multi-byte UTF-8 in the Lua output (#1551)
+    { str: '"\\x80\\x00\\x20\\x7A\\x3F\\x3E"' },
+    { str: '"\\x01\\x1F\\x7F"' },
+    { str: '"\\x85\\x9Fabc"' },
+])("String literal with control characters ($str)", ({ str }) => {
+    util.testFunction`
+        const s = ${str};
+        return { length: s.length, codes: [s.charCodeAt(0), s.charCodeAt(1), s.charCodeAt(2), s.charCodeAt(3)] };
+    `.expectToMatchJsResult();
+});
+
+test.each([
     '"foobar"',
     "17",
     "true",

@@ -30,6 +30,10 @@ function findRequire(lua: string, offset: number): LuaRequire[] {
             }
         } else if (c === '"' || c === "'") {
             offset = readString(lua, offset, c).offset; // Skip string and surrounding quotes
+        } else if (c === "[") {
+            // Skip Lua long-bracket literals ([[...]], [=[...]=], …) so that
+            // require() text inside them is not treated as a real dependency (#1508).
+            offset = skipLongBracket(lua, offset) ?? offset + 1;
         } else if (c === "-" && offset + 1 < lua.length && lua[offset + 1] === "-") {
             offset = skipComment(lua, offset);
         } else {
@@ -140,18 +144,38 @@ function skipComment(lua: string, offset: number): number {
     expect(lua, offset + 1, "-");
     offset += 2;
 
-    if (offset + 1 < lua.length && lua[offset] === "[" && lua[offset + 1] === "[") {
-        return skipMultiLineComment(lua, offset);
-    } else {
-        return skipSingleLineComment(lua, offset);
+    // Long comments use the same bracket form as long strings: --[[…]], --[=[…]=], …
+    const longEnd = skipLongBracket(lua, offset);
+    if (longEnd !== undefined) {
+        return longEnd;
     }
+    return skipSingleLineComment(lua, offset);
 }
 
-function skipMultiLineComment(lua: string, offset: number): number {
-    while (offset < lua.length && !(lua[offset] === "]" && lua[offset - 1] === "]")) {
-        offset++;
+/**
+ * If `lua` at `offset` starts a long bracket opener (`[=*[`), skip to just past
+ * the matching closer and return that offset. Otherwise return undefined.
+ */
+function skipLongBracket(lua: string, offset: number): number | undefined {
+    if (lua[offset] !== "[") {
+        return undefined;
     }
-    return offset + 1;
+
+    let i = offset + 1;
+    while (i < lua.length && lua[i] === "=") {
+        i++;
+    }
+    if (i >= lua.length || lua[i] !== "[") {
+        return undefined;
+    }
+
+    const equals = i - (offset + 1);
+    const closer = "]" + "=".repeat(equals) + "]";
+    const closeAt = lua.indexOf(closer, i + 1);
+    if (closeAt === -1) {
+        return lua.length;
+    }
+    return closeAt + closer.length;
 }
 
 function skipSingleLineComment(lua: string, offset: number): number {

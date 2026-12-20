@@ -64,6 +64,32 @@ test("ignores requires that should not be included", () => {
     expect(requirePaths(findLuaRequires(lua))).toEqual(["req1", "req2", "req3", "req4", "req5"]);
 });
 
+test("ignores require text inside long-bracket strings (#1508)", () => {
+    const lua = `
+        require("req1")
+        local usage_hint = [[include this module require('lib_name')]]
+        require("req2")
+        local nested = [=[require("fake")]=]
+        require("req3")
+        local deep = [==[require("also_fake")]==]
+        require("req4")
+    `;
+    expect(requirePaths(findLuaRequires(lua))).toEqual(["req1", "req2", "req3", "req4"]);
+});
+
+test("ignores require text inside leveled long comments", () => {
+    const lua = `
+        require("req1")
+        --[=[ require("excluded") ]=]
+        require("req2")
+        --[==[
+            require("also_excluded")
+        ]==]
+        require("req3")
+    `;
+    expect(requirePaths(findLuaRequires(lua))).toEqual(["req1", "req2", "req3"]);
+});
+
 test("non-terminated require", () => {
     expect(findLuaRequires("require('abc")).toEqual([]);
 });

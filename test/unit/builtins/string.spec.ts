@@ -414,6 +414,11 @@ const trimTestCases = [
     " foo    bar ",
     "\r\nfoo\n\r\n",
     "\r\nfoo\nbar\n\r\n",
+    // Non-whitespace characters that share UTF-8 bytes with NBSP (C2 A0) or BOM (EF BB BF) (#904)
+    "¡hola",
+    "voilà",
+    "\uFF7F",
+    "\uFEFF\xA0 ¡voilà \uFF7F \xA0\uFEFF",
 ];
 describe.each(["trim", "trimEnd", "trimRight", "trimStart", "trimLeft"])("string.%s", trim => {
     test.each(trimTestCases)("matches JS result (%p)", testString => {

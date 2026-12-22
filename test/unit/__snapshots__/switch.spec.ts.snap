@@ -140,7 +140,10 @@ function ____exports.__main(self)
             end
         end
     until true
-    out[#out + 1] = tostring(x)
+    do
+        local ____tostring_result_0 = tostring(x)
+        out[#out + 1] = ____tostring_result_0
+    end
     return out
 end
 return ____exports"

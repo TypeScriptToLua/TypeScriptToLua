@@ -577,6 +577,84 @@ test("array.push(...)", () => {
     `.expectToMatchJsResult();
 });
 
+describe("array.push of a value that changes the array", () => {
+    test.each([
+        "add()",
+        "'x' + add()",
+        "[add()]",
+        "add() as string",
+        "new Adder().value",
+        "adder.value",
+        "add`x`",
+        "array.length > 1 ? add() : add() + 1",
+        "array.pop()",
+        "array.shift()",
+    ])("%s", element => {
+        const setup = `
+            const array: any[] = [1, 2, 3];
+            function add(..._: any[]) {
+                array.push("inner");
+                return "outer";
+            }
+            class Adder {
+                public get value() {
+                    return add();
+                }
+            }
+            const adder = new Adder();
+        `;
+
+        util.testFunction`
+            ${setup}
+            array.push(${element});
+            return array;
+        `.expectToMatchJsResult();
+
+        util.testFunction`
+            ${setup}
+            const value = array.push(${element});
+            return { array, value };
+        `.expectToMatchJsResult();
+    });
+
+    test("recursive", () => {
+        util.testFunction`
+            class Counter {
+                public values: number[] = [];
+                public add(value: number): number {
+                    if (value > 0) this.values.push(this.add(value - 1));
+                    return value;
+                }
+            }
+            const counter = new Counter();
+            counter.add(3);
+            return counter.values;
+        `.expectToMatchJsResult();
+    });
+
+    test("array is reassigned", () => {
+        util.testFunction`
+            let array = [1, 2];
+            const original = array;
+            function reset() {
+                array = [];
+                return 3;
+            }
+            array.push(reset());
+            return { array, original };
+        `.expectToMatchJsResult();
+    });
+
+    test("does not use up local variables", () => {
+        util.testFunction`
+            const array: number[] = [];
+            const square = (x: number) => x * x;
+            ${Array.from({ length: 250 }, (_, i) => `array.push(square(${i}));`).join("\n")}
+            return array;
+        `.expectToMatchJsResult();
+    });
+});
+
 // https://github.com/TypeScriptToLua/TypeScriptToLua/issues/1256
 test.each(["[1, 2, 3]", "undefined"])("array push on optional array", value => {
     util.testFunction`

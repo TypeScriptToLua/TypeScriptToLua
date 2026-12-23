@@ -140,6 +140,22 @@ test("map values", () => {
     `.expectToMatchJsResult();
 });
 
+test.each(["map.entries()", "map.keys()", "map.values()", "map"])("map iterates past a false key (%s)", iterable => {
+    util.testFunction`
+        const map = new Map<boolean | string, number>([["a", 1], [false, 2], ["b", 3]]);
+        return [...${iterable}];
+    `.expectToMatchJsResult();
+});
+
+test("map foreach with a false key", () => {
+    util.testFunction`
+        const map = new Map([[false, 1], [true, 2]]);
+        const result: Array<[boolean, number]> = [];
+        map.forEach((value, key) => { result.push([key, value]); });
+        return result;
+    `.expectToMatchJsResult();
+});
+
 test("map size", () => {
     util.testFunction("let m = new Map(); return m.size;").expectToMatchJsResult();
     util.testFunction("let m = new Map(); m.set(1,3); return m.size;").expectToMatchJsResult();

@@ -237,6 +237,22 @@ describe.each(iterationMethods)("set.%s() handles mutation", iterationMethod => 
     });
 });
 
+test.each(["set.entries()", "set.keys()", "set.values()", "set"])("set iterates past a false value (%s)", iterable => {
+    util.testFunction`
+        const set = new Set<boolean | string>(["a", false, "b"]);
+        return [...${iterable}];
+    `.expectToMatchJsResult();
+});
+
+test("set foreach with a false value", () => {
+    util.testFunction`
+        const set = new Set([false, true]);
+        const result: boolean[] = [];
+        set.forEach(value => { result.push(value); });
+        return result;
+    `.expectToMatchJsResult();
+});
+
 test("instanceof Set without creating set", () => {
     util.testFunction`
         const myset = 3 as any;

@@ -135,6 +135,14 @@ test.each([
 
 const iterationMethods = ["entries", "keys", "values"];
 describe.each(iterationMethods)("set.%s() preserves insertion order", iterationMethod => {
+    test("with a false value", () => {
+        util.testFunction`
+            const myset = new Set<any>(["x", false, true]);
+
+            return [...myset.${iterationMethod}()];
+        `.expectToMatchJsResult();
+    });
+
     test("basic", () => {
         util.testFunction`
             const myset = new Set();

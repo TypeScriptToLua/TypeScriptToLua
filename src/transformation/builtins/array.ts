@@ -5,7 +5,7 @@ import { TransformationContext } from "../context";
 import { unsupportedProperty } from "../utils/diagnostics";
 import { LuaLibFeature, transformLuaLibFunction } from "../utils/lualib";
 import { transformArguments, transformCallAndArguments } from "../visitors/call";
-import { expressionResultIsUsed, typeAlwaysHasSomeOfFlags } from "../utils/typescript";
+import { expressionResultIsUsed, isAlwaysArrayType, typeAlwaysHasSomeOfFlags } from "../utils/typescript";
 import { moveToPrecedingTemp } from "../visitors/expression-list";
 import { isUnpackCall, wrapInTable } from "../utils/lua-ast";
 import { transformInPrecedingStatementScope } from "../utils/preceding-statements";
@@ -62,8 +62,14 @@ function canCallFunction(context: TransformationContext, node: ts.Node): boolean
         return true;
     }
 
-    if (ts.isPropertyAccessExpression(node)) {
-        const symbol = context.checker.getSymbolAtLocation(node);
+    if (ts.isSpreadElement(node) && !isAlwaysArrayType(context, context.checker.getTypeAtLocation(node.expression))) {
+        // Spreading anything but an array calls its iterator
+        return true;
+    }
+
+    if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+        const name = ts.isPropertyAccessExpression(node) ? node.name : node.argumentExpression;
+        const symbol = context.checker.getSymbolAtLocation(name);
         if (symbol && (symbol.flags & ts.SymbolFlags.Accessor) !== 0) {
             return true;
         }

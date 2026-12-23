@@ -585,6 +585,8 @@ describe("array.push of a value that changes the array", () => {
         "add() as string",
         "new Adder().value",
         "adder.value",
+        'adder["value"]',
+        "[...iterable]",
         "add`x`",
         "array.length > 1 ? add() : add() + 1",
         "array.pop()",
@@ -602,6 +604,11 @@ describe("array.push of a value that changes the array", () => {
                 }
             }
             const adder = new Adder();
+            const iterable = {
+                *[Symbol.iterator]() {
+                    yield add();
+                },
+            };
         `;
 
         util.testFunction`

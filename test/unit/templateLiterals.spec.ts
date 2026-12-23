@@ -18,6 +18,14 @@ test.each(["a++", "a--", "--a", "++a"])("template literal with expression (%p)",
     `.expectToMatchJsResult();
 });
 
+test("template literal with only a number is a string", () => {
+    util.testFunction`
+        const enum E { A = 1 }
+        const byKey: Record<string, string> = { "1": "one" };
+        return [typeof \`\${1.5}\`, typeof \`\${E.A}\`, byKey[\`\${E.A}\`]];
+    `.expectToMatchJsResult();
+});
+
 test.each(["`foo${'bar'}`.length", "`foo${'bar'}`.repeat(2)"])("template literal property access (%p)", expression => {
     util.testExpression(expression).expectToMatchJsResult();
 });

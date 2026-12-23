@@ -117,7 +117,7 @@ export class Set<T extends AnyNotNil> {
                 } else {
                     key = nextKey.get(key!);
                 }
-                return { done: !key, value: [key!, key!] as [T, T] };
+                return { done: key === undefined, value: [key!, key!] as [T, T] };
             },
         };
     }
@@ -138,7 +138,7 @@ export class Set<T extends AnyNotNil> {
                 } else {
                     key = nextKey.get(key!);
                 }
-                return { done: !key, value: key! };
+                return { done: key === undefined, value: key! };
             },
         };
     }
@@ -159,7 +159,7 @@ export class Set<T extends AnyNotNil> {
                 } else {
                     key = nextKey.get(key!);
                 }
-                return { done: !key, value: key! };
+                return { done: key === undefined, value: key! };
             },
         };
     }

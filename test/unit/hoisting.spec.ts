@@ -20,6 +20,15 @@ test.each(["let", "const"])("Exported Let/Const Hoisting (%p)", varType => {
     `.expectToMatchJsResult();
 });
 
+test("Hoisting of variable assigned by destructuring", () => {
+    util.testFunction`
+        function setFoo() { ({ foo } = { foo: "bar" }); }
+        let foo = "foo";
+        setFoo();
+        return foo;
+    `.expectToMatchJsResult();
+});
+
 test("Global Function Hoisting", () => {
     util.testFunction`
         const foo = bar();

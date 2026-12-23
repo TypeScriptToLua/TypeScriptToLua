@@ -43,6 +43,24 @@ function createTableLengthExpression(context: TransformationContext, expression:
     }
 }
 
+function readsGetter(
+    context: TransformationContext,
+    node: ts.PropertyAccessExpression | ts.ElementAccessExpression
+): boolean {
+    const isGetter = (symbol: ts.Symbol | undefined) => symbol?.declarations?.some(ts.isGetAccessor) ?? false;
+
+    if (ts.isPropertyAccessExpression(node)) {
+        return isGetter(context.checker.getSymbolAtLocation(node.name));
+    }
+
+    // The key can be a constant or one of several names, so look the property up by the type of the key
+    const objectType = context.checker.getNonNullableType(context.checker.getTypeAtLocation(node.expression));
+    const keyType = context.checker.getTypeAtLocation(node.argumentExpression);
+    return (keyType.isUnion() ? keyType.types : [keyType]).some(
+        type => type.isStringLiteral() && isGetter(objectType.getProperty(type.value))
+    );
+}
+
 /**
  * Whether evaluating the node can call a function, which could change the array that is being pushed to.
  */
@@ -67,12 +85,8 @@ function canCallFunction(context: TransformationContext, node: ts.Node): boolean
         return true;
     }
 
-    if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
-        const name = ts.isPropertyAccessExpression(node) ? node.name : node.argumentExpression;
-        const symbol = context.checker.getSymbolAtLocation(name);
-        if (symbol && (symbol.flags & ts.SymbolFlags.Accessor) !== 0) {
-            return true;
-        }
+    if ((ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) && readsGetter(context, node)) {
+        return true;
     }
 
     return ts.forEachChild(node, child => canCallFunction(context, child)) ?? false;

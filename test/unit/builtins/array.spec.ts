@@ -586,6 +586,10 @@ describe("array.push of a value that changes the array", () => {
         "new Adder().value",
         "adder.value",
         'adder["value"]',
+        "adder[key]",
+        "adder[eitherKey]",
+        "maybeAdder?.value",
+        'maybeAdder?.["value"]',
         "[...iterable]",
         "add`x`",
         "array.length > 1 ? add() : add() + 1",
@@ -599,11 +603,15 @@ describe("array.push of a value that changes the array", () => {
                 return "outer";
             }
             class Adder {
+                public other = "other";
                 public get value() {
                     return add();
                 }
             }
             const adder = new Adder();
+            const key = "value" as const;
+            const eitherKey = "value" as "value" | "other";
+            const maybeAdder = adder as Adder | undefined;
             const iterable = {
                 *[Symbol.iterator]() {
                     yield add();

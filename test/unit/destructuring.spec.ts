@@ -156,6 +156,69 @@ test.each(assignmentTestCases)("in assignment expression from this (%p)", ({ bin
     `.expectToMatchJsResult();
 });
 
+// https://github.com/TypeScriptToLua/TypeScriptToLua/issues/926
+test.each(testCases)("in assignment expression to exported variables (%p)", ({ binding, value }) => {
+    util.testModule`
+        export let x: any, y: any, z: any, rest: any;
+        (${binding} = ${value} as any);
+    `.expectToMatchJsResult();
+});
+
+test("in assignment expression to variable exported with several names", () => {
+    util.testModule`
+        export let x = 0;
+        export { x as y, x as z };
+        ({ x } = { x: 1 });
+    `.expectToMatchJsResult();
+});
+
+test("in assignment expression to exported variable with unsafe name", () => {
+    util.testModule`
+        export let type = 0;
+        ({ type } = { type: 1 });
+    `.expectToMatchJsResult();
+});
+
+test("in assignment expression to variable exported from namespace", () => {
+    util.testModule`
+        namespace Test {
+            export let x = 0;
+            ({ x } = { x: 1 });
+        }
+        export const result = Test.x;
+    `.expectToMatchJsResult();
+});
+
+test.each([
+    "({ x = x } = {} as any);",
+    "({ x = getX() + 1 } = {} as any);",
+    "({ a: [{ x = x }] } = { a: [{}] } as any);",
+    "for ({ x = x } of [{}] as any[]) {}",
+])("shorthand default value reads the assigned variable (%p)", assignment => {
+    const code = `let x = 1; function getX() { return x; } ${assignment}`;
+    util.testFunction`${code} return x;`.expectToMatchJsResult();
+    util.testModule`export ${code}`.expectToMatchJsResult();
+    util.testModule`namespace Test { export ${code} } export const result = Test.x;`.expectToMatchJsResult();
+});
+
+test.each(["{ x: 1 }", "{ x: false }", "{}"])("shorthand default value is only evaluated when needed (%p)", value => {
+    util.testFunction`
+        let i = 0;
+        let x: any;
+        ({ x = i++ } = ${value} as any);
+        return { i, x };
+    `.expectToMatchJsResult();
+});
+
+test("shorthand default values do not exceed the local variable limit", () => {
+    util.testFunction`
+        const o: any = {};
+        let x = 0;
+        ${"({ x = 1 } = o);\n".repeat(150)}
+        return x;
+    `.expectToMatchJsResult();
+});
+
 test.each(["[]", "{}"])("empty binding pattern", bindingPattern => {
     util.testFunction`
         let i = 1;
@@ -181,6 +244,13 @@ test.each([
     `
         .setReturnExport("foo")
         .expectToEqual("bar");
+});
+
+test.each(testCases)("forof assignment to exported variables (%p)", ({ binding, value }) => {
+    util.testModule`
+        export let x: any, y: any, z: any, rest: any;
+        for (${binding} of [${value} as any]) {}
+    `.expectToMatchJsResult();
 });
 
 test.each(testCases)("forof variable declaration binding patterns (%p)", ({ binding, value }) => {

@@ -17,7 +17,10 @@ export function usingTransformer(context: TransformationContext): ts.Transformer
                     // Set all the synthetic node parents to something that makes sense
                     const parent: ts.Node[] = [updatedBlock];
                     function setParent(node2: ts.Node): ts.Node {
-                        ts.setParent(node2, parent[parent.length - 1]);
+                        // Original nodes keep their parent, the checker cannot resolve them through the unbound callback
+                        if (node2.parent === undefined) {
+                            ts.setParent(node2, parent[parent.length - 1]);
+                        }
                         parent.push(node2);
                         ts.visitEachChild(node2, setParent, ctx);
                         parent.pop();

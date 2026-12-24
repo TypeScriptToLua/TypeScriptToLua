@@ -102,7 +102,7 @@ export class Set<T extends AnyNotNil> {
     }
 
     public entries(): IterableIterator<[T, T]> {
-        const getFirstKey = () => this.firstKey;
+        const getFirstKey: (this: void) => T | undefined = () => this.firstKey;
         const nextKey = this.nextKey;
         let key: T | undefined;
         let started = false;
@@ -123,7 +123,7 @@ export class Set<T extends AnyNotNil> {
     }
 
     public keys(): IterableIterator<T> {
-        const getFirstKey = () => this.firstKey;
+        const getFirstKey: (this: void) => T | undefined = () => this.firstKey;
         const nextKey = this.nextKey;
         let key: T | undefined;
         let started = false;
@@ -144,7 +144,7 @@ export class Set<T extends AnyNotNil> {
     }
 
     public values(): IterableIterator<T> {
-        const getFirstKey = () => this.firstKey;
+        const getFirstKey: (this: void) => T | undefined = () => this.firstKey;
         const nextKey = this.nextKey;
         let key: T | undefined;
         let started = false;

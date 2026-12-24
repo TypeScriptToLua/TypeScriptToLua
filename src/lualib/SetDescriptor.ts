@@ -35,6 +35,14 @@ export function __TS__SetDescriptor(
         setmetatable(instanceMetatable, metatable);
         setmetatable(target, instanceMetatable);
         metatable = instanceMetatable;
+
+        // Instances of a class index its prototype without calling metamethods on the prototype's own metatable,
+        // so the prototype has to look up descriptors for them.
+        // See: https://github.com/TypeScriptToLua/TypeScriptToLua/issues/1194
+        if (rawget(target, "__index") === target) {
+            target.__index = descriptorIndex;
+            target.__newindex = descriptorNewIndex;
+        }
     }
 
     const value = rawget(target, key);

@@ -67,6 +67,13 @@ test("lualib should not include tstl header", () => {
     );
 });
 
+test.each(["Map", "Set"])("%s iterators do not pass a redundant nil argument (#1758)", className => {
+    util.testExpression`[...new ${className}().keys()]`
+        .setOptions({ luaLibImport: tstl.LuaLibImportKind.Inline })
+        .tap(builder => expect(builder.getMainLuaCodeChunk()).not.toContain("(nil)"))
+        .expectToMatchJsResult();
+});
+
 test("using lualib does not crash when coroutine is not defined", () => {
     util.testModule`
         declare const _G: any;

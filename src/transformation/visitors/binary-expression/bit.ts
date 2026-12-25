@@ -4,6 +4,7 @@ import * as lua from "../../../LuaAST";
 import { assertNever } from "../../../utils";
 import { TransformationContext } from "../../context";
 import { unsupportedForTarget, unsupportedRightShiftOperator } from "../../utils/diagnostics";
+import { LuaLibFeature, transformLuaLibFunction } from "../../utils/lualib";
 
 export type BitOperator = ts.ShiftOperator | ts.BitwiseOperator;
 export const isBitOperator = (operator: ts.BinaryOperator): operator is BitOperator =>
@@ -55,6 +56,27 @@ function transformBitOperatorToLuaOperator(
     }
 }
 
+// Expressions already known to evaluate to a signed 32-bit integer
+const int32Expressions = new WeakSet<lua.Expression>();
+
+function isInt32Literal(expression: lua.Expression): boolean {
+    if (lua.isUnaryExpression(expression) && expression.operator === lua.SyntaxKind.NegationOperator) {
+        const { operand } = expression;
+        return lua.isNumericLiteral(operand) && -operand.value === (-operand.value | 0);
+    }
+
+    return lua.isNumericLiteral(expression) && expression.value === (expression.value | 0);
+}
+
+// Lua 5.3+ bitwise operators work on 64-bit integers, while JS converts the operands to signed 32-bit integers first.
+function transformToInt32(context: TransformationContext, node: ts.Node, expression: lua.Expression): lua.Expression {
+    if (int32Expressions.has(expression) || isInt32Literal(expression)) {
+        return expression;
+    }
+
+    return transformLuaLibFunction(context, LuaLibFeature.ToInt32, node, expression);
+}
+
 export function transformBinaryBitOperation(
     context: TransformationContext,
     node: ts.Node,
@@ -92,6 +114,17 @@ export function transformBinaryBitOperation(
                 );
             }
             const luaOperator = transformBitOperatorToLuaOperator(context, node, operator);
+            if (
+                operator === ts.SyntaxKind.AmpersandToken ||
+                operator === ts.SyntaxKind.BarToken ||
+                operator === ts.SyntaxKind.CaretToken
+            ) {
+                left = transformToInt32(context, node, left);
+                right = transformToInt32(context, node, right);
+                const result = lua.createBinaryExpression(left, right, luaOperator, node);
+                int32Expressions.add(result);
+                return result;
+            }
             return lua.createBinaryExpression(left, right, luaOperator, node);
     }
 }
@@ -137,7 +170,11 @@ export function transformUnaryBitOperation(
         case LuaTarget.Lua52:
             return transformUnaryBitLibOperation(node, expression, operator, "bit32");
 
-        default:
-            return lua.createUnaryExpression(expression, operator, node);
+        default: {
+            const operand = transformToInt32(context, node, expression);
+            const result = lua.createUnaryExpression(operand, operator, node);
+            int32Expressions.add(result);
+            return result;
+        }
     }
 }

@@ -121,6 +121,7 @@ export enum LuaLibFeature {
     StringTrimStart = "StringTrimStart",
     Symbol = "Symbol",
     SymbolRegistry = "SymbolRegistry",
+    ToInt32 = "ToInt32",
     TypeOf = "TypeOf",
     Unpack = "Unpack",
     Using = "Using",

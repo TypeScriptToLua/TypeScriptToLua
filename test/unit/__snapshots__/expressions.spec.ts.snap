@@ -342,20 +342,20 @@ return ____exports"
 
 exports[`Bitop [5.3] ("~a") 1`] = `
 "local ____exports = {}
-____exports.__result = ~a
+____exports.__result = ~__TS__ToInt32(a)
 return ____exports"
 `;
 
 exports[`Bitop [5.3] ("a&=b") 1`] = `
 "local ____exports = {}
-a = a & b
+a = __TS__ToInt32(a) & __TS__ToInt32(b)
 ____exports.__result = a
 return ____exports"
 `;
 
 exports[`Bitop [5.3] ("a&b") 1`] = `
 "local ____exports = {}
-____exports.__result = a & b
+____exports.__result = __TS__ToInt32(a) & __TS__ToInt32(b)
 return ____exports"
 `;
 
@@ -387,46 +387,46 @@ return ____exports"
 
 exports[`Bitop [5.3] ("a^=b") 1`] = `
 "local ____exports = {}
-a = a ~ b
+a = __TS__ToInt32(a) ~ __TS__ToInt32(b)
 ____exports.__result = a
 return ____exports"
 `;
 
 exports[`Bitop [5.3] ("a^b") 1`] = `
 "local ____exports = {}
-____exports.__result = a ~ b
+____exports.__result = __TS__ToInt32(a) ~ __TS__ToInt32(b)
 return ____exports"
 `;
 
 exports[`Bitop [5.3] ("a|=b") 1`] = `
 "local ____exports = {}
-a = a | b
+a = __TS__ToInt32(a) | __TS__ToInt32(b)
 ____exports.__result = a
 return ____exports"
 `;
 
 exports[`Bitop [5.3] ("a|b") 1`] = `
 "local ____exports = {}
-____exports.__result = a | b
+____exports.__result = __TS__ToInt32(a) | __TS__ToInt32(b)
 return ____exports"
 `;
 
 exports[`Bitop [5.4] ("~a") 1`] = `
 "local ____exports = {}
-____exports.__result = ~a
+____exports.__result = ~__TS__ToInt32(a)
 return ____exports"
 `;
 
 exports[`Bitop [5.4] ("a&=b") 1`] = `
 "local ____exports = {}
-a = a & b
+a = __TS__ToInt32(a) & __TS__ToInt32(b)
 ____exports.__result = a
 return ____exports"
 `;
 
 exports[`Bitop [5.4] ("a&b") 1`] = `
 "local ____exports = {}
-____exports.__result = a & b
+____exports.__result = __TS__ToInt32(a) & __TS__ToInt32(b)
 return ____exports"
 `;
 
@@ -458,46 +458,46 @@ return ____exports"
 
 exports[`Bitop [5.4] ("a^=b") 1`] = `
 "local ____exports = {}
-a = a ~ b
+a = __TS__ToInt32(a) ~ __TS__ToInt32(b)
 ____exports.__result = a
 return ____exports"
 `;
 
 exports[`Bitop [5.4] ("a^b") 1`] = `
 "local ____exports = {}
-____exports.__result = a ~ b
+____exports.__result = __TS__ToInt32(a) ~ __TS__ToInt32(b)
 return ____exports"
 `;
 
 exports[`Bitop [5.4] ("a|=b") 1`] = `
 "local ____exports = {}
-a = a | b
+a = __TS__ToInt32(a) | __TS__ToInt32(b)
 ____exports.__result = a
 return ____exports"
 `;
 
 exports[`Bitop [5.4] ("a|b") 1`] = `
 "local ____exports = {}
-____exports.__result = a | b
+____exports.__result = __TS__ToInt32(a) | __TS__ToInt32(b)
 return ____exports"
 `;
 
 exports[`Bitop [5.5] ("~a") 1`] = `
 "local ____exports = {}
-____exports.__result = ~a
+____exports.__result = ~__TS__ToInt32(a)
 return ____exports"
 `;
 
 exports[`Bitop [5.5] ("a&=b") 1`] = `
 "local ____exports = {}
-a = a & b
+a = __TS__ToInt32(a) & __TS__ToInt32(b)
 ____exports.__result = a
 return ____exports"
 `;
 
 exports[`Bitop [5.5] ("a&b") 1`] = `
 "local ____exports = {}
-____exports.__result = a & b
+____exports.__result = __TS__ToInt32(a) & __TS__ToInt32(b)
 return ____exports"
 `;
 
@@ -529,27 +529,27 @@ return ____exports"
 
 exports[`Bitop [5.5] ("a^=b") 1`] = `
 "local ____exports = {}
-a = a ~ b
+a = __TS__ToInt32(a) ~ __TS__ToInt32(b)
 ____exports.__result = a
 return ____exports"
 `;
 
 exports[`Bitop [5.5] ("a^b") 1`] = `
 "local ____exports = {}
-____exports.__result = a ~ b
+____exports.__result = __TS__ToInt32(a) ~ __TS__ToInt32(b)
 return ____exports"
 `;
 
 exports[`Bitop [5.5] ("a|=b") 1`] = `
 "local ____exports = {}
-a = a | b
+a = __TS__ToInt32(a) | __TS__ToInt32(b)
 ____exports.__result = a
 return ____exports"
 `;
 
 exports[`Bitop [5.5] ("a|b") 1`] = `
 "local ____exports = {}
-____exports.__result = a | b
+____exports.__result = __TS__ToInt32(a) | __TS__ToInt32(b)
 return ____exports"
 `;
 

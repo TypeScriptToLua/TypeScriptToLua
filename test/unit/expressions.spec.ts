@@ -186,6 +186,55 @@ for (const code of ["let a = -5; a >>>= 0; return a;", "let a = -1; a >>>= 16; r
     });
 }
 
+// Lua 5.3+ operators work on 64-bit integers, JS converts the operands to 32-bit integers first
+for (const expression of [
+    "0x80000000 | 0",
+    "4294967297 | 0",
+    "-1 & 0xffffffff",
+    "~0xffffffff",
+    "0x80000000 ^ 0",
+    "1.5 | 0",
+    "-1.5 | 0",
+    "-2147483649 | 0",
+    "2 ** 64 | 0",
+    "NaN | 0",
+    "Infinity ^ 5",
+    "~-Infinity",
+    "('5' as any) | 0",
+    "(undefined as any) | 0",
+    "~((0x80000000 | 1.5) ^ -1)",
+]) {
+    util.testEachVersion(`Bitwise int32 conversion (${expression})`, () => util.testExpression(expression), {
+        [tstl.LuaTarget.Universal]: false,
+        [tstl.LuaTarget.Lua50]: false, // No bit library in WASM runtime
+        [tstl.LuaTarget.Lua51]: false, // No bit library in WASM runtime
+        [tstl.LuaTarget.Lua52]: false, // bit32 returns unsigned results
+        [tstl.LuaTarget.Lua53]: builder => builder.expectToMatchJsResult(),
+        [tstl.LuaTarget.Lua54]: builder => builder.expectToMatchJsResult(),
+        [tstl.LuaTarget.Lua55]: builder => builder.expectToMatchJsResult(),
+        [tstl.LuaTarget.LuaJIT]: false, // Can't execute LuaJIT in tests
+        [tstl.LuaTarget.Luau]: false,
+    });
+}
+
+for (const code of [
+    "let a = 4294967297; a |= 0; return a;",
+    "let a = 2.5; a &= 0xffffffff; return a;",
+    "const o = { a: 0x80000000 }; o.a ^= 1.5; return o.a;",
+]) {
+    util.testEachVersion(`Bitwise int32 conversion assignment (${code})`, () => util.testFunction(code), {
+        [tstl.LuaTarget.Universal]: false,
+        [tstl.LuaTarget.Lua50]: false, // No bit library in WASM runtime
+        [tstl.LuaTarget.Lua51]: false, // No bit library in WASM runtime
+        [tstl.LuaTarget.Lua52]: false, // bit32 returns unsigned results
+        [tstl.LuaTarget.Lua53]: builder => builder.expectToMatchJsResult(),
+        [tstl.LuaTarget.Lua54]: builder => builder.expectToMatchJsResult(),
+        [tstl.LuaTarget.Lua55]: builder => builder.expectToMatchJsResult(),
+        [tstl.LuaTarget.LuaJIT]: false, // Can't execute LuaJIT in tests
+        [tstl.LuaTarget.Luau]: false,
+    });
+}
+
 test.each(["1+1", "-1+1", "1*30+4", "1*(3+4)", "1*(3+4*2)", "10-(4+5)"])(
     "Binary expressions ordering parentheses (%p)",
     input => {

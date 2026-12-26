@@ -41,8 +41,9 @@ export function getCallContextType(context: TransformationContext, callExpressio
     const known = callContextTypes.get(callExpression);
     if (known !== undefined) return known;
 
-    const signature = context.checker.getResolvedSignature(callExpression);
-    const signatureDeclaration = signature?.getDeclaration();
+    const signatureDeclaration =
+        context.checker.getResolvedSignature(callExpression)?.getDeclaration() ??
+        getJsxFactorySignature(context, callExpression)?.getDeclaration();
 
     let contextType = ContextType.None;
 
@@ -61,6 +62,30 @@ export function getCallContextType(context: TransformationContext, callExpressio
 
     callContextTypes.set(callExpression, contextType);
     return contextType;
+}
+
+// The calls that replace JSX elements are synthetic, so the checker cannot resolve their signature.
+// TypeScript sets the JSX node as parent of the first identifier of the factory, e.g. `React` in `React.createElement`.
+function getJsxFactorySignature(
+    context: TransformationContext,
+    callExpression: ts.CallLikeExpression
+): ts.Signature | undefined {
+    if (!ts.isCallExpression(callExpression)) return undefined;
+    return getJsxFactoryType(context, callExpression.expression)?.getCallSignatures()[0];
+}
+
+function getJsxFactoryType(context: TransformationContext, expression: ts.Expression): ts.Type | undefined {
+    let symbol: ts.Symbol | undefined;
+    if (ts.isPropertyAccessExpression(expression)) {
+        symbol = getJsxFactoryType(context, expression.expression)?.getProperty(expression.name.text);
+    } else if (ts.isIdentifier(expression) && isJsxOpening(expression.parent)) {
+        symbol = context.checker.resolveName(expression.text, expression.parent, ts.SymbolFlags.Value, false);
+    }
+    return symbol && context.checker.getTypeOfSymbol(symbol);
+}
+
+function isJsxOpening(node: ts.Node | undefined): boolean {
+    return node !== undefined && (ts.isJsxOpeningLikeElement(node) || ts.isJsxOpeningFragment(node));
 }
 
 const signatureDeclarationContextTypes = new WeakMap<ts.SignatureDeclaration, ContextType>();

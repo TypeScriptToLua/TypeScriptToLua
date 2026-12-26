@@ -74,14 +74,18 @@ describe("using in nested blocks", () => {
     `;
 
     test.each([
-        ["if", "if (log.length === 0) { using a = disposable('a'); log.push('body'); }"],
-        ["else", "if (log.length > 0) {} else { using a = disposable('a'); log.push('body'); }"],
-        ["for", "for (let i = 0; i < 2; i++) { using a = disposable(i); log.push(i); }"],
-        ["for of", "for (const i of [1, 2]) { using a = disposable(i); log.push(i); }"],
-        ["while", "let i = 0; while (i < 2) { using a = disposable(i); i++; }"],
-        ["try", "try { using a = disposable('a'); log.push('body'); } catch {}"],
-        ["finally", "try { log.push('try'); } finally { using a = disposable('a'); log.push('body'); }"],
-    ])("continues after the block (%s)", (_, block) => {
+        ["if", "if (log.length === 0) { using a = disposable('a'); log.push('body'); }", ["body", "-a"]],
+        ["else", "if (log.length > 0) {} else { using a = disposable('a'); log.push('body'); }", ["body", "-a"]],
+        ["for", "for (let i = 0; i < 2; i++) { using a = disposable(i); log.push(i); }", [0, "-0", 1, "-1"]],
+        ["for of", "for (const i of [1, 2]) { using a = disposable(i); log.push(i); }", [1, "-1", 2, "-2"]],
+        ["while", "let i = 0; while (i < 2) { using a = disposable(i); i++; }", ["-0", "-1"]],
+        ["try", "try { using a = disposable('a'); log.push('body'); } catch {}", ["body", "-a"]],
+        [
+            "finally",
+            "try { log.push('try'); } finally { using a = disposable('a'); log.push('body'); }",
+            ["try", "body", "-a"],
+        ],
+    ])("continues after the block (%s)", (_, block, log) => {
         testUsing(`
             function f() {
                 ${block}
@@ -89,7 +93,7 @@ describe("using in nested blocks", () => {
                 return "end";
             }
             return { result: f(), log };
-        `).expectToMatchJsResult();
+        `).expectToEqual({ result: "end", log: [...log, "after"] });
     });
 
     test.each(["if (true)", ""])("return only leaves the function when it is reached (%s { })", prefix => {
@@ -107,7 +111,14 @@ describe("using in nested blocks", () => {
                 return "end";
             }
             return { one: f(1), two: f(2), three: f(3) === undefined, four: f(4), end: f(5), log };
-        `).expectToMatchJsResult();
+        `).expectToEqual({
+            one: "one",
+            two: false,
+            three: true,
+            four: "four",
+            end: "end",
+            log: ["-b", "-a", "-b", "-a", "-b", "-a", "-c", "-b", "-a", "-c", "-b", "-a"],
+        });
     });
 
     test("break and continue", () => {
@@ -129,7 +140,7 @@ describe("using in nested blocks", () => {
             }
             log.push("after");
             return log;
-        `).expectToMatchJsResult();
+        `).expectToEqual([1, "-1", "-2", "three", 3, "-3", "-4", "after"]);
     });
 
     test("break in a switch and continue in its loop", () => {
@@ -150,7 +161,7 @@ describe("using in nested blocks", () => {
                 log.push(i);
             }
             return log;
-        `).expectToMatchJsResult();
+        `).expectToEqual(["-1", 1, "-2", "default", 3]);
     });
 
     test("nested using blocks", () => {
@@ -168,7 +179,11 @@ describe("using in nested blocks", () => {
                 return "end";
             }
             return { two: f(2), end: f(3), log };
-        `).expectToMatchJsResult();
+        `).expectToEqual({
+            two: "returned 2",
+            end: "end",
+            log: ["-b1", "-a1", "-b2", "-a2", "-b1", "-a1", "-b2", "-a2"],
+        });
     });
 
     test("await using", () => {

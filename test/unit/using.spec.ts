@@ -64,6 +64,149 @@ test("using disposes object at end of nested block", () => {
         });
 });
 
+describe("using in nested blocks", () => {
+    const testUsing = (code: string) => util.testFunction`
+        const log: any[] = [];
+        function disposable(id: any): Disposable {
+            return { [Symbol.dispose]() { log.push("-" + id); } };
+        }
+        ${code}
+    `;
+
+    test.each([
+        ["if", "if (log.length === 0) { using a = disposable('a'); log.push('body'); }", ["body", "-a"]],
+        ["else", "if (log.length > 0) {} else { using a = disposable('a'); log.push('body'); }", ["body", "-a"]],
+        ["for", "for (let i = 0; i < 2; i++) { using a = disposable(i); log.push(i); }", [0, "-0", 1, "-1"]],
+        ["for of", "for (const i of [1, 2]) { using a = disposable(i); log.push(i); }", [1, "-1", 2, "-2"]],
+        ["while", "let i = 0; while (i < 2) { using a = disposable(i); i++; }", ["-0", "-1"]],
+        ["try", "try { using a = disposable('a'); log.push('body'); } catch {}", ["body", "-a"]],
+        [
+            "finally",
+            "try { log.push('try'); } finally { using a = disposable('a'); log.push('body'); }",
+            ["try", "body", "-a"],
+        ],
+    ])("continues after the block (%s)", (_, block, log) => {
+        testUsing(`
+            function f() {
+                ${block}
+                log.push("after");
+                return "end";
+            }
+            return { result: f(), log };
+        `).expectToEqual({ result: "end", log: [...log, "after"] });
+    });
+
+    test.each(["if (true)", ""])("return only leaves the function when it is reached (%s { })", prefix => {
+        testUsing(`
+            function f(x: number): any {
+                ${prefix} {
+                    using a = disposable("a"), b = disposable("b");
+                    if (x === 1) return "one";
+                    if (x === 2) return false;
+                    if (x === 3) return;
+                    using c = disposable("c");
+                    if (x === 4) return "four";
+                    [5].forEach(y => { return y; });
+                }
+                return "end";
+            }
+            return { one: f(1), two: f(2), three: f(3) === undefined, four: f(4), end: f(5), log };
+        `).expectToEqual({
+            one: "one",
+            two: false,
+            three: true,
+            four: "four",
+            end: "end",
+            log: ["-b", "-a", "-b", "-a", "-b", "-a", "-c", "-b", "-a", "-c", "-b", "-a"],
+        });
+    });
+
+    test("break and continue", () => {
+        testUsing(`
+            for (const i of [1, 2, 3, 4, 5]) {
+                using a = disposable(i);
+                if (i === 2) continue;
+                if (i === 4) break;
+                for (const j of [1, 2]) {
+                    if (j === 1) continue;
+                    break;
+                }
+                switch (i) {
+                    case 3:
+                        log.push("three");
+                        break;
+                }
+                log.push(i);
+            }
+            log.push("after");
+            return log;
+        `).expectToEqual([1, "-1", "-2", "three", 3, "-3", "-4", "after"]);
+    });
+
+    test("break in a switch and continue in its loop", () => {
+        testUsing(`
+            for (const i of [1, 2, 3]) {
+                switch (i) {
+                    case 1: {
+                        using a = disposable(i);
+                        break;
+                    }
+                    case 2: {
+                        using a = disposable(i);
+                        continue;
+                    }
+                    default:
+                        log.push("default");
+                }
+                log.push(i);
+            }
+            return log;
+        `).expectToEqual(["-1", 1, "-2", "default", 3]);
+    });
+
+    test("nested using blocks", () => {
+        testUsing(`
+            function f(x: number) {
+                for (const i of [1, 2, 3]) {
+                    using a = disposable("a" + i);
+                    if (i > 0) {
+                        using b = disposable("b" + i);
+                        if (i === 1) continue;
+                        if (x === i) return "returned " + i;
+                        if (i === 2) break;
+                    }
+                }
+                return "end";
+            }
+            return { two: f(2), end: f(3), log };
+        `).expectToEqual({
+            two: "returned 2",
+            end: "end",
+            log: ["-b1", "-a1", "-b2", "-a2", "-b1", "-a1", "-b2", "-a2"],
+        });
+    });
+
+    test("await using", () => {
+        util.testFunction`
+            const log: any[] = [];
+            const disposable = (id: any): AsyncDisposable => ({
+                [Symbol.asyncDispose]: async () => { log.push("-" + id); },
+            });
+            async function f() {
+                for (const i of [1, 2, 3, 4]) {
+                    await using a = disposable(i);
+                    if (i === 1) continue;
+                    if (i === 3) return "returned";
+                    log.push(i);
+                }
+                return "end";
+            }
+            f().then(result => log.push(result));
+            return log;
+        `.expectToEqual(["-1", 2, "-2", "-3", "returned"]);
+    });
+});
+
 test("using does not affect function return value", () => {
     util.testModule`        
         function func() {

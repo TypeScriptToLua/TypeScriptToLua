@@ -6,7 +6,12 @@ export function usingTransformer(context: TransformationContext): ts.Transformer
     return ctx => sourceFile => {
         function visit(node: ts.Node): ts.Node {
             if (ts.isBlock(node) || ts.isSourceFile(node)) {
-                const [hasUsings, newStatements] = transformBlockWithUsing(context, node.statements, node);
+                const [hasUsings, newStatements] = transformBlockWithUsing(
+                    context,
+                    ctx,
+                    node.statements,
+                    ts.isFunctionLike(ts.getOriginalNode(node).parent)
+                );
                 if (hasUsings) {
                     // Recurse visitor into updated block to find further usings
                     const updatedBlock = ts.isBlock(node)
@@ -40,10 +45,86 @@ function isUsingDeclarationList(node: ts.Node): node is ts.VariableStatement {
     return ts.isVariableStatement(node) && (node.declarationList.flags & ts.NodeFlags.Using) !== 0;
 }
 
+interface Jumps {
+    break?: boolean;
+    continue?: boolean;
+    return?: boolean;
+}
+
+// The callback cannot jump out of the block it was taken from, so let it return the jump instead
+function wrapJumps(ctx: ts.TransformationContext, statements: ts.Statement[]): [ts.Statement[], Jumps] {
+    const jumps: Jumps = {};
+
+    function createJump(type: keyof Jumps, value?: ts.Expression) {
+        jumps[type] = true;
+        const properties = [ts.factory.createPropertyAssignment("type", ts.factory.createStringLiteral(type))];
+        if (value) {
+            properties.push(ts.factory.createPropertyAssignment("value", value));
+        }
+        return ts.factory.createReturnStatement(ts.factory.createObjectLiteralExpression(properties));
+    }
+
+    const visit =
+        (canBreak: boolean, canContinue: boolean) =>
+        (node: ts.Node): ts.Node => {
+            if (ts.isFunctionLike(node)) return node;
+            if (ts.isReturnStatement(node)) return createJump("return", node.expression);
+            if (ts.isBreakStatement(node)) return canBreak ? createJump("break") : node;
+            if (ts.isContinueStatement(node)) return canContinue ? createJump("continue") : node;
+
+            const isLoop = ts.isIterationStatement(node, false);
+            return ts.visitEachChild(
+                node,
+                visit(canBreak && !isLoop && !ts.isSwitchStatement(node), canContinue && !isLoop),
+                ctx
+            );
+        };
+
+    return [statements.map(s => visit(true, true)(s) as ts.Statement), jumps];
+}
+
+function createJumpStatements(call: ts.Expression, jumps: Jumps): ts.Statement[] {
+    if (!jumps.break && !jumps.continue && !jumps.return) {
+        return [ts.factory.createExpressionStatement(call)];
+    }
+
+    const jump = ts.factory.createIdentifier("____jump");
+    const createIf = (type: keyof Jumps, statement: ts.Statement) =>
+        ts.factory.createIfStatement(
+            ts.factory.createStrictEquality(
+                ts.factory.createPropertyAccessChain(
+                    jump,
+                    ts.factory.createToken(ts.SyntaxKind.QuestionDotToken),
+                    "type"
+                ),
+                ts.factory.createStringLiteral(type)
+            ),
+            ts.factory.createBlock([statement])
+        );
+
+    const statements: ts.Statement[] = [
+        ts.factory.createVariableStatement(
+            undefined,
+            ts.factory.createVariableDeclarationList(
+                [ts.factory.createVariableDeclaration(jump, undefined, undefined, call)],
+                ts.NodeFlags.Const
+            )
+        ),
+    ];
+    if (jumps.break) statements.push(createIf("break", ts.factory.createBreakStatement()));
+    if (jumps.continue) statements.push(createIf("continue", ts.factory.createContinueStatement()));
+    if (jumps.return) {
+        const value = ts.factory.createPropertyAccessExpression(jump, "value");
+        statements.push(createIf("return", ts.factory.createReturnStatement(value)));
+    }
+    return statements;
+}
+
 function transformBlockWithUsing(
     context: TransformationContext,
-    statements: ts.NodeArray<ts.Statement> | ts.Statement[],
-    block: ts.Block | ts.SourceFile
+    ctx: ts.TransformationContext,
+    statements: readonly ts.Statement[],
+    isFunctionBody: boolean
 ): [true, ts.Statement[]] | [false] {
     const newStatements: ts.Statement[] = [];
 
@@ -66,11 +147,14 @@ function transformBlockWithUsing(
             variableNames.unshift(createThisVoidParameter(context.checker));
 
             // Put all following statements in the callback body
-            const followingStatements = statements.slice(i + 1);
+            const [followingStatements, jumps] = isFunctionBody
+                ? [statements.slice(i + 1), {}]
+                : wrapJumps(ctx, statements.slice(i + 1));
             const [followingHasUsings, replacedFollowingStatements] = transformBlockWithUsing(
                 context,
+                ctx,
                 followingStatements,
-                block
+                true
             );
             const callbackBody = ts.factory.createBlock(
                 followingHasUsings ? replacedFollowingStatements : followingStatements
@@ -105,18 +189,10 @@ function transformBlockWithUsing(
                 call = ts.factory.createAwaitExpression(call);
             }
 
-            if (ts.isSourceFile(block)) {
-                // If block is a sourcefile, don't insert a return statement into root code
-                newStatements.push(ts.factory.createExpressionStatement(call));
-            } else if (
-                block.parent &&
-                ts.isBlock(block.parent) &&
-                block.parent.statements[block.parent.statements.length - 1] !== block
-            ) {
-                // If this is a free-standing block in a function (not the last statement), dont return the value
-                newStatements.push(ts.factory.createExpressionStatement(call));
-            } else {
+            if (isFunctionBody) {
                 newStatements.push(ts.factory.createReturnStatement(call));
+            } else {
+                newStatements.push(...createJumpStatements(call, jumps));
             }
 
             return [true, newStatements];

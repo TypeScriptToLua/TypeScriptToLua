@@ -1,5 +1,6 @@
-export function __TS__ArrayToSpliced<T>(this: T[], start: number, deleteCount: number, ...items: T[]): T[] {
+export function __TS__ArrayToSpliced<T>(this: T[], ...args: [start: number, deleteCount: number, ...items: T[]]): T[] {
     const copy = [...this];
-    copy.splice(start, deleteCount, ...items);
+    // splice depends on how many arguments it gets, so pass them on unchanged
+    copy.splice(...args);
     return copy;
 }

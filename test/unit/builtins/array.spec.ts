@@ -458,6 +458,14 @@ test.each([
     `.expectToMatchJsResult();
 });
 
+test.each(["1", "-1", "0", "5", "1, undefined", "1, 1", "1, 0, 9", "0, 2, 8, 9"])("array.toSpliced(%s)", args => {
+    util.testFunction`
+        const array = [1, 2, 3];
+        const result = array.toSpliced(${args});
+        return { array, result };
+    `.expectToMatchJsResult();
+});
+
 test("array.toSpliced keeps false elements", () => {
     util.testExpression`[true, false, true].toSpliced(0, 1)`.expectToMatchJsResult();
 });

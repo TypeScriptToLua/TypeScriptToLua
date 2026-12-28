@@ -1,3 +1,5 @@
+import * as enhancedResolve from "enhanced-resolve";
+import * as fs from "fs";
 import * as path from "path";
 import * as resolve from "resolve";
 import { SourceNode } from "source-map";
@@ -36,6 +38,25 @@ export const getConfigDirectory = (options: ts.CompilerOptions) =>
 
 const getTstlDirectory = () => path.dirname(__dirname);
 
+const pluginExtensions = [".js", ".ts", ".tsx"];
+
+// "resolve" does not support the "exports" field of package.json
+const packageExportsResolver = enhancedResolve.ResolverFactory.createResolver({
+    extensions: pluginExtensions,
+    fileSystem: new enhancedResolve.CachedInputFileSystem(fs, 0),
+    useSyncFileSystemCalls: true,
+    conditionNames: ["require", "node", "default"],
+});
+
+function resolveUsingPackageExports(query: string, basedir: string): string | undefined {
+    try {
+        return packageExportsResolver.resolveSync({}, basedir, query) || undefined;
+    } catch {
+        // enhanced-resolve throws if it cannot resolve the query
+        return undefined;
+    }
+}
+
 export function resolvePlugin(
     kind: string,
     optionName: string,
@@ -51,10 +72,15 @@ export function resolvePlugin(
 
     let resolved: string;
     try {
-        resolved = resolve.sync(query, { basedir, extensions: [".js", ".ts", ".tsx"] });
+        resolved = resolve.sync(query, { basedir, extensions: pluginExtensions });
     } catch (err) {
         if (!isModuleNotFoundError(err)) throw err;
-        return { error: diagnosticFactories.couldNotResolveFrom(kind, query, basedir) };
+
+        const resolvedUsingExports = resolveUsingPackageExports(query, basedir);
+        if (resolvedUsingExports === undefined) {
+            return { error: diagnosticFactories.couldNotResolveFrom(kind, query, basedir) };
+        }
+        resolved = resolvedUsingExports;
     }
 
     const hasNoRequireHook = require.extensions[".ts"] === undefined;

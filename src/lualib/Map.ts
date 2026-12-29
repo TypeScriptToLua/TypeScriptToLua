@@ -128,7 +128,7 @@ export class Map<K extends AnyNotNil, V> {
                 } else {
                     key = nextKey.get(key!);
                 }
-                return { done: !key, value: [key!, items.get(key!)] as [K, V] };
+                return { done: key === undefined, value: [key!, items.get(key!)] as [K, V] };
             },
         };
     }
@@ -149,7 +149,7 @@ export class Map<K extends AnyNotNil, V> {
                 } else {
                     key = nextKey.get(key!);
                 }
-                return { done: !key, value: key! };
+                return { done: key === undefined, value: key! };
             },
         };
     }
@@ -170,7 +170,7 @@ export class Map<K extends AnyNotNil, V> {
                 } else {
                     key = nextKey.get(key!);
                 }
-                return { done: !key, value: items.get(key!) };
+                return { done: key === undefined, value: items.get(key!) };
             },
         };
     }

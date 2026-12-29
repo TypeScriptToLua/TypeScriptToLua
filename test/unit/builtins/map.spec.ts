@@ -150,6 +150,14 @@ test("map size", () => {
 
 const iterationMethods = ["entries", "keys", "values"];
 describe.each(iterationMethods)("map.%s() preserves insertion order", iterationMethod => {
+    test("with a false key", () => {
+        util.testFunction`
+            const mymap = new Map<any, any>([["x", 1], [false, 2], [true, 3]]);
+
+            return [...mymap.${iterationMethod}()];
+        `.expectToMatchJsResult();
+    });
+
     test("basic", () => {
         util.testFunction`
             const mymap = new Map();

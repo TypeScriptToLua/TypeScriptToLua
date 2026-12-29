@@ -872,6 +872,29 @@ describe("array.fill", () => {
     test("Extends size of the array if ending size is larger than array", () => {
         util.testExpression`[1,2,3].fill(5, 0, 6)`.expectToEqual([5, 5, 5, 5, 5, 5]);
     });
+
+    describe.each([
+        "-5",
+        "-6, -2",
+        "-Infinity",
+        "Infinity",
+        "NaN",
+        "1.5",
+        "-1.5",
+        "-0.5",
+        "0, 2.5",
+        "0, -1.5",
+        "0, -5",
+        "0, NaN",
+        "0, Infinity",
+        "0, -Infinity",
+    ])("start and end are truncated and clamped (%s)", range => {
+        util.testEachVersion(
+            `[1,2,3,4].fill(9, ${range})`,
+            () => util.testExpression`[1,2,3,4].fill(9, ${range})`,
+            util.expectEachVersionExceptJit(builder => builder.expectToMatchJsResult())
+        );
+    });
 });
 
 // Issue #1218: https://github.com/TypeScriptToLua/TypeScriptToLua/issues/1218

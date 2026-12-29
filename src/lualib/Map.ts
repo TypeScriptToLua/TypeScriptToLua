@@ -113,7 +113,7 @@ export class Map<K extends AnyNotNil, V> {
     }
 
     public entries(): IterableIterator<[K, V]> {
-        const getFirstKey = () => this.firstKey;
+        const getFirstKey: (this: void) => K | undefined = () => this.firstKey;
         const { items, nextKey } = this;
         let key: K | undefined;
         let started = false;
@@ -134,7 +134,7 @@ export class Map<K extends AnyNotNil, V> {
     }
 
     public keys(): IterableIterator<K> {
-        const getFirstKey = () => this.firstKey;
+        const getFirstKey: (this: void) => K | undefined = () => this.firstKey;
         const nextKey = this.nextKey;
         let key: K | undefined;
         let started = false;
@@ -155,7 +155,7 @@ export class Map<K extends AnyNotNil, V> {
     }
 
     public values(): IterableIterator<V> {
-        const getFirstKey = () => this.firstKey;
+        const getFirstKey: (this: void) => K | undefined = () => this.firstKey;
         const { items, nextKey } = this;
         let key: K | undefined;
         let started = false;

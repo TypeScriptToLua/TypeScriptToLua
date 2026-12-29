@@ -276,3 +276,50 @@ test("using inside async scope works (#1730)", () => {
         result: { x: 10 },
     });
 });
+
+test("using with an object literal", () => {
+    util.testFunction`
+        const log: string[] = [];
+        {
+            using a = { name: "a", greet() { return "hi " + this.name; }, [Symbol.dispose]() { log.push("cleanup"); } };
+            log.push(a.greet());
+        }
+        return log;
+    `.expectToEqual(["hi a", "cleanup"]);
+});
+
+test("using with this in the following statements", () => {
+    util.testFunction`
+        class Counter {
+            count = 1;
+            next() {
+                using a = { [Symbol.dispose]: () => { this.count++; } };
+                return this.count;
+            }
+        }
+        const counter = new Counter();
+        return [counter.next(), counter.next()];
+    `.expectToEqual([1, 2]);
+});
+
+// https://github.com/TypeScriptToLua/TypeScriptToLua/issues/1712
+test.each(["return await", "return"])(
+    "await using in an async arrow called from an await using scope (%s)",
+    keyword => {
+        util.testFunction`
+        const logs: any[] = [];
+        async function getA(): Promise<AsyncDisposable> {
+            return { [Symbol.asyncDispose]: async () => {} };
+        }
+        async function outer() {
+            await using a = await getA();
+            ${keyword} (async () => {
+                await using b = await getA();
+                return 11;
+            })();
+        }
+        outer().then(v => logs.push(v));
+        return logs;
+    `.expectToEqual([11]);
+    }
+);

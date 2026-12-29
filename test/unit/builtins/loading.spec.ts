@@ -20,7 +20,10 @@ describe("luaLibImport", () => {
     function testLualibOnlyHasArrayIndexOf(builder: util.TestBuilder) {
         const lualibBundle = builder.getLuaResult().transpiledFiles.find(f => f.outPath.endsWith("lualib_bundle.lua"))!;
         expect(lualibBundle).toBeDefined();
-        expect(lualibBundle.lua).toEqual(expect.stringMatching("^local function __TS__ArrayIndexOf"));
+        // __TS__StringPosition is a dependency of __TS__ArrayIndexOf
+        expect(lualibBundle.lua).toMatch(
+            /^local function __TS__StringPosition\([\s\S]*?\nend\n+local function __TS__ArrayIndexOf\(/
+        );
         expect(lualibBundle.lua).not.toContain("__TS__ArrayConcat");
         expect(lualibBundle.lua).not.toContain("Error");
     }

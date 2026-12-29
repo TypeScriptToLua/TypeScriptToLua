@@ -1,21 +1,15 @@
 import { __TS__CountVarargs } from "./CountVarargs";
+import { __TS__StringPosition } from "./StringPosition";
 
 // https://www.ecma-international.org/ecma-262/9.0/index.html#sec-array.prototype.splice
 export function __TS__ArraySplice<T>(this: T[], ...args: any[]): T[] {
     const len = this.length;
 
     const actualArgumentCount = __TS__CountVarargs(...args);
-    let start = args[0] as number;
+    let start = __TS__StringPosition(args[0] as number, len);
     const deleteCount = args[1] as number;
 
-    if (start < 0) {
-        start = len + start;
-        if (start < 0) {
-            start = 0;
-        }
-    } else if (start > len) {
-        start = len;
-    }
+    if (start < 0) start += len;
 
     let itemCount = actualArgumentCount - 2;
     if (itemCount < 0) {
@@ -31,7 +25,7 @@ export function __TS__ArraySplice<T>(this: T[], ...args: any[]): T[] {
         // ECMA-spec line 6: if number of actual arguments is 1
         actualDeleteCount = len - start;
     } else {
-        actualDeleteCount = deleteCount ?? 0;
+        actualDeleteCount = __TS__StringPosition(deleteCount ?? 0, len);
         if (actualDeleteCount < 0) {
             actualDeleteCount = 0;
         }

@@ -1,4 +1,4 @@
-// Turns a JS string position into an integer Lua's string functions accept: NaN counts as 0, fractions are
+// Turns a JS string or array position into an integer Lua can use: NaN counts as 0, fractions are
 // truncated like JS ToIntegerOrInfinity, and values are clamped to [-length, length] (Infinity included)
 export function __TS__StringPosition(this: void, position: number, length: number): number {
     if (position !== position) return 0;

@@ -122,7 +122,9 @@ describe("bundle with source maps", () => {
 
         for (const { file: currentFile, luaPattern, typeScriptPattern } of assertPatterns) {
             const luaPosition = lineAndColumnOf(transpiledLua, luaPattern);
-            const mappedLine: { file: string; line: number } = mainSourceMap[luaPosition.line.toString()];
+            const mappedLine: { file: string; line: number } = Array.isArray(mainSourceMap)
+                ? mainSourceMap[luaPosition.line - 1]
+                : mainSourceMap[luaPosition.line.toString()];
 
             const typescriptPosition = lineAndColumnOf(code[currentFile], typeScriptPattern);
             expect(mappedLine.line).toEqual(typescriptPosition.line);

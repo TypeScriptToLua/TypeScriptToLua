@@ -6,7 +6,7 @@ import { escapeString, tstlHeader } from "../LuaPrinter";
 import { cast, formatPathToLuaPath, isNonNull, trimExtension } from "../utils";
 import { couldNotFindBundleEntryPoint } from "./diagnostics";
 import { getEmitOutDir, getEmitPathRelativeToOutDir, getProjectRoot } from "./transpiler";
-import { EmitFile, ProcessedFile } from "./utils";
+import { EmitFile, printTracebackMap, ProcessedFile } from "./utils";
 
 const createModulePath = (pathToResolve: string, program: ts.Program) =>
     escapeString(formatPathToLuaPath(trimExtension(getEmitPathRelativeToOutDir(pathToResolve, program))));
@@ -60,7 +60,7 @@ export function printStackTraceBundleOverride(rootNode: SourceNode): string {
     };
     const transformLineData = (data: SourceMapLineData) => {
         if (typeof data === "number") {
-            return data;
+            return String(data);
         }
         return `{line = ${data.line}, file = "${data.file}"}`;
     };
@@ -79,8 +79,7 @@ export function printStackTraceBundleOverride(rootNode: SourceNode): string {
         currentLine += chunk.split("\n").length - 1;
     });
 
-    const mapItems = Object.entries(map).map(([line, original]) => `["${line}"] = ${transformLineData(original)}`);
-    const mapString = "{" + mapItems.join(",") + "}";
+    const mapString = printTracebackMap(map, transformLineData);
 
     return `__TS__SourceMapTraceBack(debug.getinfo(1).short_src, ${mapString});`;
 }

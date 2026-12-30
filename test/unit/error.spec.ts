@@ -405,19 +405,29 @@ test("sourceMapTraceback maps anonymous function locations in .lua files (#1665)
     // failing the sourcemap lookup. Fix: ([^%s<]+) excludes "<".
 
     // mapping is copied from the emitted Lua, not invented.
-    const mapping = `{["5"] = 1,["6"] = 2,["7"] = 3,["8"] = 4,["9"] = 3,["10"] = 2,["11"] = 1}`;
+    const mapping = `{0,0,0,0,1,2,3,4,3,2,1}`;
 
     // Test harness executes via luaL_dostring (chunk names are [string "..."]), so we mock a file-based traceback.
     const fakeTraceback = [
         "stack traceback:",
         "\tmain.lua:8: in function <main.lua:7>",
         "\tmain.lua:7: in function <main.lua:6>",
+        "\tgaps.lua:1: in unmapped code",
+        "\tgaps.lua:50: outside map",
+        "\tlegacy.lua:42: in sparse map",
+        '\t[string "chunk.lua"]:5: in function',
+        '\t[string "chunk.lua"]:4: in unmapped code',
         "\t[C]: in ?",
     ].join("\n");
 
     // Inject sourcemap for "main.lua" and mock debug.traceback to return file-based frames.
     const header = `
-        __TS__sourcemap = { ["main.lua"] = ${mapping} };
+        __TS__sourcemap = {
+            ["main.lua"] = ${mapping},
+            ["gaps.lua"] = ${mapping},
+            ["legacy.lua"] = {["42"] = 17},
+            ['[string "chunk.lua"]'] = ${mapping}
+        };
         local __real_tb = debug.traceback
         debug.traceback = function() return ${JSON.stringify(fakeTraceback)} end
     `;
@@ -440,6 +450,11 @@ test("sourceMapTraceback maps anonymous function locations in .lua files (#1665)
     expect(result).toEqual(expect.any(String));
     // Both `main.lua:N` and `<main.lua:N>` frames should be rewritten using the sourcemap.
     expect(result).not.toContain("main.lua");
+    expect(result).toContain("\tgaps.lua:1: in unmapped code");
+    expect(result).toContain("\tgaps.lua:50: outside map");
+    expect(result).toContain("\tlegacy.ts:17:");
+    expect(result).toContain("\tchunk.ts:1:");
+    expect(result).toContain('\t[string "chunk.lua"]:4: in unmapped code');
     // Regular line references
     expect(result).toContain("\tmain.ts:4:");
     expect(result).toContain("\tmain.ts:3:");

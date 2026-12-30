@@ -2,6 +2,7 @@ import { SourceMapConsumer } from "source-map";
 import * as tstl from "../../../src";
 import { LuaTarget, transpileString } from "../../../src";
 import { couldNotResolveRequire } from "../../../src/transpilation/diagnostics";
+import { printTracebackMap } from "../../../src/transpilation/utils";
 import * as util from "../../util";
 import { lineAndColumnOf } from "./utils";
 
@@ -249,6 +250,12 @@ test.each([
     expect(mappedName).toBe(name);
 });
 
+test("traceback maps preserve gaps without padding sparse files", () => {
+    expect(printTracebackMap({}, String)).toBe("{}");
+    expect(printTracebackMap({ 2: 5, 4: 8 }, String)).toBe("{0,5,0,8}");
+    expect(printTracebackMap({ 50000: 7 }, String)).toBe('{["50000"] = 7}');
+});
+
 test("sourceMapTraceback saves sourcemap in _G", () => {
     const code = `
         function abc() {
@@ -277,7 +284,9 @@ test("sourceMapTraceback saves sourcemap in _G", () => {
 
     for (const { luaPattern, typeScriptPattern } of assertPatterns) {
         const luaPosition = lineAndColumnOf(transpiledLua, luaPattern);
-        const mappedLine = mainSourceMap[luaPosition.line.toString()];
+        const mappedLine = Array.isArray(mainSourceMap)
+            ? mainSourceMap[luaPosition.line - 1]
+            : mainSourceMap[luaPosition.line.toString()];
 
         const typescriptPosition = lineAndColumnOf(code, typeScriptPattern);
         expect(mappedLine).toEqual(typescriptPosition.line);

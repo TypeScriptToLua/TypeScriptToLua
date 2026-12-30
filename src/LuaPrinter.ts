@@ -6,6 +6,7 @@ import * as lua from "./LuaAST";
 import { loadImportedLualibFeatures, loadInlineLualibFeatures, LuaLibFeature } from "./LuaLib";
 import { isValidLuaIdentifier, shouldAllowUnicode } from "./transformation/utils/safe-names";
 import { EmitHost, getEmitPath } from "./transpilation";
+import { printTracebackMap } from "./transpilation/utils";
 import { intersperse, normalizeSlashes } from "./utils";
 
 // https://www.lua.org/pil/2.4.html
@@ -220,8 +221,7 @@ export class LuaPrinter {
             currentLine += chunk.split("\n").length - 1;
         });
 
-        const mapItems = Object.entries(map).map(([line, original]) => `["${line}"] = ${original}`);
-        const mapString = "{" + mapItems.join(",") + "}";
+        const mapString = printTracebackMap(map, String);
 
         return `__TS__SourceMapTraceBack(debug.getinfo(1).short_src, ${mapString});`;
     }

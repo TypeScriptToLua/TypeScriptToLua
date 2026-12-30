@@ -62,6 +62,29 @@ test("re-throw (no catch var)", () => {
     `.expectToMatchJsResult();
 });
 
+test.each([
+    { binding: "{ x }", value: "{ x: 1 }" },
+    { binding: "{ x: y, z = 3 }", value: "{ x: 1 }" },
+    { binding: "{ message: x }", value: 'new Error("message")' },
+    { binding: "[x, { y }]", value: "[1, { y: 2 }]" },
+    { binding: "{ [(3).toString()]: x }", value: '{ "3": 1 }' },
+])("destructuring in catch clause (%p)", ({ binding, value }) => {
+    util.testFunction`
+        let x: any, y: any, z: any;
+        const result: any[] = [];
+        for (const error of [${value}]) {
+            try {
+                throw error;
+            } catch (${binding}: any) {
+                result.push({ x, y, z }, () => x);
+                x = "changed";
+                result.push(x);
+            }
+        }
+        return { x, y, z, inner: result[0], value: result[1](), changed: result[2] };
+    `.expectToMatchJsResult();
+});
+
 test("return from try", () => {
     util.testFunction`
         function foobar() {

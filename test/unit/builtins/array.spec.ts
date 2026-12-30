@@ -527,6 +527,8 @@ describe.each([
     "at(-0.5)",
     "at(-4.5)",
     "at(NaN)",
+    "at(4)",
+    "at(-5)",
     "at(Infinity)",
     "at(-Infinity)",
     "includes(2, 1.5)",

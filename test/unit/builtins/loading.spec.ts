@@ -17,13 +17,11 @@ describe("luaLibImport", () => {
             .expectToMatchJsResult();
     });
 
-    function testLualibOnlyHasArrayIndexOf(builder: util.TestBuilder) {
+    function testLualibOnlyHasArrayIndexOfAndItsDependency(builder: util.TestBuilder) {
         const lualibBundle = builder.getLuaResult().transpiledFiles.find(f => f.outPath.endsWith("lualib_bundle.lua"))!;
         expect(lualibBundle).toBeDefined();
-        // __TS__StringPosition is a dependency of __TS__ArrayIndexOf
-        expect(lualibBundle.lua).toMatch(
-            /^local function __TS__StringPosition\([\s\S]*?\nend\n+local function __TS__ArrayIndexOf\(/
-        );
+        expect(lualibBundle.lua).toContain("local function __TS__NormalizePosition(");
+        expect(lualibBundle.lua).toContain("local function __TS__ArrayIndexOf(");
         expect(lualibBundle.lua).not.toContain("__TS__ArrayConcat");
         expect(lualibBundle.lua).not.toContain("Error");
     }
@@ -32,7 +30,7 @@ describe("luaLibImport", () => {
         util.testExpression`[0].indexOf(1)`
             .setOptions({ luaLibImport: tstl.LuaLibImportKind.RequireMinimal })
             .tap(builder => expect(builder.getMainLuaCodeChunk()).toContain('require("lualib_bundle")'))
-            .tap(testLualibOnlyHasArrayIndexOf)
+            .tap(testLualibOnlyHasArrayIndexOfAndItsDependency)
             .expectToMatchJsResult();
     });
 
@@ -50,7 +48,7 @@ __TS__ArrayIndexOf({}, 1)
             `
             )
             // note: indent matters in above code, because searching for lualib checks for start & end of line
-            .tap(testLualibOnlyHasArrayIndexOf)
+            .tap(testLualibOnlyHasArrayIndexOfAndItsDependency)
             .expectNoExecutionError();
     });
 });

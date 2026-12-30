@@ -1,13 +1,13 @@
-import { __TS__StringPosition } from "./StringPosition";
+import { __TS__NormalizePosition } from "./NormalizePosition";
 
 // https://www.ecma-international.org/ecma-262/9.0/index.html#sec-array.prototype.slice
 export function __TS__ArraySlice<T>(this: T[], first?: number, last?: number): T[] {
     const len = this.length;
 
-    first = first === undefined ? 0 : __TS__StringPosition(first, len);
+    first = first === undefined ? 0 : __TS__NormalizePosition(first, len);
     if (first < 0) first += len;
 
-    last = last === undefined ? len : __TS__StringPosition(last, len);
+    last = last === undefined ? len : __TS__NormalizePosition(last, len);
     if (last < 0) last += len;
 
     const out = [];

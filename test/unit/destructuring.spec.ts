@@ -121,6 +121,12 @@ const assignmentTestCases = [
         { binding: "[{ x: obj.prop }]", value: [{ x: true }] },
         { binding: "{ obj: { prop: obj.prop } }", value: { obj: { prop: true } } },
         { binding: "{ x = true }", value: {} },
+        { binding: "{ x: y = true }", value: {} },
+        { binding: "{ x: y = true }", value: { x: false } },
+        { binding: "[{ x: y = true }]", value: [{ x: 1 }] },
+        { binding: "{ x: { y } = { y: true } }", value: {} },
+        { binding: "{ x: { y } = { y: true } }", value: { x: { y: false } } },
+        { binding: "{ x: { y: z = 1 } = {} }", value: {} },
     ].map(({ binding, value }) => ({ binding, value: util.formatCode(value) })),
     { binding: "{ x: { [(3).toString()]: y } }", value: "{ x: { [(3).toString()]: true } }" },
 ];
@@ -153,6 +159,15 @@ test.each(assignmentTestCases)("in assignment expression from this (%p)", ({ bin
             return { ${allBindings}, obj, expressionResult };
         }
         return test.call(${value});
+    `.expectToMatchJsResult();
+});
+
+test("in assignment expression with defaults using other variables", () => {
+    util.testFunction`
+        let x: any, y: any, z: any;
+        const v: any = { x: 1 };
+        ({ x, y: z = x, a: [y, x = 5] = [z] } = v);
+        return { x, y, z };
     `.expectToMatchJsResult();
 });
 

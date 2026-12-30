@@ -8,11 +8,7 @@ import { transformInPrecedingStatementScope } from "../../utils/preceding-statem
 import { isArrayType, isAssignmentPattern } from "../../utils/typescript";
 import { moveToPrecedingTemp } from "../expression-list";
 import { transformPropertyName } from "../literal";
-import {
-    transformAssignment,
-    transformAssignmentLeftHandSideExpression,
-    transformAssignmentStatement,
-} from "./assignments";
+import { transformAssignment, transformAssignmentLeftHandSideExpression } from "./assignments";
 
 export function isArrayLength(
     context: TransformationContext,
@@ -84,44 +80,7 @@ function transformArrayLiteralAssignmentPattern(
                     rightHasPrecedingStatements
                 );
             case ts.SyntaxKind.BinaryExpression:
-                const assignedVariable = context.createTempNameForLuaExpression(indexedRoot);
-
-                const assignedVariableDeclaration = lua.createVariableDeclarationStatement(
-                    assignedVariable,
-                    indexedRoot
-                );
-
-                const nilCondition = lua.createBinaryExpression(
-                    assignedVariable,
-                    lua.createNilLiteral(),
-                    lua.SyntaxKind.EqualityOperator
-                );
-
-                const { precedingStatements: defaultPrecedingStatements, result: defaultAssignmentStatements } =
-                    transformInPrecedingStatementScope(context, () =>
-                        transformAssignment(
-                            context,
-                            (element as ts.BinaryExpression).left,
-                            context.transformExpression((element as ts.BinaryExpression).right)
-                        )
-                    );
-
-                // Keep preceding statements inside if block
-                defaultAssignmentStatements.unshift(...defaultPrecedingStatements);
-
-                const elseAssignmentStatements = transformAssignment(
-                    context,
-                    (element as ts.BinaryExpression).left,
-                    assignedVariable
-                );
-
-                const ifBlock = lua.createBlock(defaultAssignmentStatements);
-
-                const elseBlock = lua.createBlock(elseAssignmentStatements);
-
-                const ifStatement = lua.createIfStatement(nilCondition, ifBlock, elseBlock, node);
-
-                return [assignedVariableDeclaration, ifStatement];
+                return transformAssignmentWithDefault(context, element as ts.BinaryExpression, indexedRoot, node);
             case ts.SyntaxKind.Identifier:
             case ts.SyntaxKind.PropertyAccessExpression:
             case ts.SyntaxKind.ElementAccessExpression:
@@ -160,6 +119,61 @@ function transformArrayLiteralAssignmentPattern(
                 return [];
         }
     });
+}
+
+// target = value ?? defaultValue, where target can be another pattern
+function transformAssignmentWithDefault(
+    context: TransformationContext,
+    { left, right }: ts.BinaryExpression,
+    value: lua.Expression,
+    tsOriginal: ts.Node
+): lua.Statement[] {
+    const assignedVariable = context.createTempNameForLuaExpression(value);
+
+    const assignedVariableDeclaration = lua.createVariableDeclarationStatement(assignedVariable, value);
+
+    const nilCondition = lua.createBinaryExpression(
+        assignedVariable,
+        lua.createNilLiteral(),
+        lua.SyntaxKind.EqualityOperator
+    );
+
+    if (isAssignmentPattern(left)) {
+        // Set the variable to the default value if needed, then destructure it
+        const { precedingStatements, result: defaultValue } = transformInPrecedingStatementScope(context, () =>
+            context.transformExpression(right)
+        );
+        const setDefault = lua.createAssignmentStatement(assignedVariable, defaultValue);
+
+        return [
+            assignedVariableDeclaration,
+            lua.createIfStatement(
+                nilCondition,
+                lua.createBlock([...precedingStatements, setDefault]),
+                undefined,
+                tsOriginal
+            ),
+            ...transformAssignmentPattern(context, left, assignedVariable, false),
+        ];
+    }
+
+    const { precedingStatements: defaultPrecedingStatements, result: defaultAssignmentStatements } =
+        transformInPrecedingStatementScope(context, () =>
+            transformAssignment(context, left, context.transformExpression(right))
+        );
+
+    // Keep preceding statements inside if block
+    defaultAssignmentStatements.unshift(...defaultPrecedingStatements);
+
+    const elseAssignmentStatements = transformAssignment(context, left, assignedVariable);
+
+    const ifBlock = lua.createBlock(defaultAssignmentStatements);
+
+    const elseBlock = lua.createBlock(elseAssignmentStatements);
+
+    const ifStatement = lua.createIfStatement(nilCondition, ifBlock, elseBlock, tsOriginal);
+
+    return [assignedVariableDeclaration, ifStatement];
 }
 
 function transformObjectLiteralAssignmentPattern(
@@ -306,19 +320,12 @@ function transformPropertyAssignment(
 
             destructureAssignmentStatements = [tempsDeclaration, ...rightPrecedingStatements, assignStatement];
         } else {
-            const assignmentLeftHandSide = context.transformExpression(node.initializer.left);
-
-            const nilCondition = lua.createBinaryExpression(
-                assignmentLeftHandSide,
-                lua.createNilLiteral(),
-                lua.SyntaxKind.EqualityOperator
+            destructureAssignmentStatements = transformAssignmentWithDefault(
+                context,
+                node.initializer,
+                extractingExpression,
+                node
             );
-
-            const ifBlock = lua.createBlock(
-                transformAssignmentStatement(context, node.initializer as ts.AssignmentExpression<ts.EqualsToken>)
-            );
-
-            destructureAssignmentStatements = [lua.createIfStatement(nilCondition, ifBlock, undefined, node)];
         }
     } else {
         destructureAssignmentStatements = transformAssignment(

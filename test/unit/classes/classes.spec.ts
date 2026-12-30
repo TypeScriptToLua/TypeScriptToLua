@@ -202,6 +202,36 @@ test("SubclassConstructorPropertyInitiailizationSuperOrder", () => {
     `.expectToMatchJsResult();
 });
 
+test.each([
+    { name: "super argument with preceding statements", body: "super(n++);" },
+    { name: "destructuring before super", body: "const { x, y } = { x: n, y: 2 }; super(x + y);" },
+    { name: "type declaration before super", body: "type T = number; super(n as T); this.value = 1;" },
+    { name: "hoisted function", body: "super(get()); function get() { return n; }" },
+    { name: "hoisted variable", body: "const get = () => x; const x = n; super(get());" },
+])("fields are initialized directly after super call ($name)", ({ body }) => {
+    util.testFunction`
+        let n = 5;
+        class Base {
+            log: unknown[] = [];
+            value = 0;
+            constructor(value: number) {
+                this.value = value;
+                this.log.push("base");
+            }
+        }
+        class Derived extends Base {
+            double = this.value * 2;
+            constructor(public parameter = "parameter") {
+                ${body}
+                this.log.push(this.double, this.parameter);
+            }
+        }
+
+        const { log, value, double, parameter } = new Derived();
+        return { log, value, double, parameter, n };
+    `.expectToMatchJsResult();
+});
+
 test("Subclass constructor across merged namespace", () => {
     util.testModule`
         namespace NS {

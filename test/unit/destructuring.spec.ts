@@ -35,8 +35,22 @@ const testCases = [
     { binding: "{ x: [{ y }] }", type: "{ x: [{ y: string }] }", value: { x: [{ y: "y" }] } },
 ].map(({ binding, type, value }) => ({ binding, type, value: util.formatCode(value) }));
 
+const nestedDefaultTestCases = [
+    { binding: "{ x: { y } = { y: true } }", type: "{ x?: { y: boolean } }", value: {} },
+    { binding: "{ x: { y } = { y: true } }", type: "{ x?: { y: boolean } }", value: { x: { y: false } } },
+    { binding: "{ x: { y: z } = { y: 1 } }", type: "{ x?: { y: number } }", value: {} },
+    { binding: "{ x: [y, z = 2] = [1] }", type: "{ x?: number[] }", value: {} },
+    { binding: "[[x, y] = [1, 2]]", type: "number[][]", value: [] },
+    { binding: "[{ x } = { x: 1 }]", type: "any[]", value: [] },
+    { binding: "{ x: { y: { z } = { z: 1 } } = {} }", type: "any", value: {} },
+    { binding: "{ x: { y: { z } = { z: 1 } } }", type: "any", value: { x: {} } },
+    { binding: "{ x: { y: { z } } = { y: { z: 1 } }, y }", type: "any", value: { y: 2 } },
+    { binding: "{ x, y: { z } = { z: x } }", type: "any", value: { x: 1 } },
+].map(({ binding, type, value }) => ({ binding, type, value: util.formatCode(value) }));
+
 test.each([
     ...testCases,
+    ...nestedDefaultTestCases,
     { binding: "{ x, y }", type: "{ x: boolean, y: boolean }, z: boolean", value: "{ x: false, y: false }, true" },
     {
         binding: "{ x, y }",
@@ -75,7 +89,7 @@ test("in function parameter creates local variables in correct scope", () => {
     `.expectToMatchJsResult();
 });
 
-test.each(testCases)("in variable declaration (%p)", ({ binding, value }) => {
+test.each([...testCases, ...nestedDefaultTestCases])("in variable declaration (%p)", ({ binding, value }) => {
     util.testFunction`
         let ${allBindings};
         {
@@ -107,7 +121,7 @@ test.each(testCases)("in variable declaration from this (%p)", ({ binding, value
     `.expectToMatchJsResult();
 });
 
-test.each(testCases)("in exported variable declaration (%p)", ({ binding, value }) => {
+test.each([...testCases, ...nestedDefaultTestCases])("in exported variable declaration (%p)", ({ binding, value }) => {
     util.testModule`
         export const ${binding} = ${value};
     `.expectToMatchJsResult();
@@ -183,14 +197,17 @@ test.each([
         .expectToEqual("bar");
 });
 
-test.each(testCases)("forof variable declaration binding patterns (%p)", ({ binding, value }) => {
-    util.testFunction`
+test.each([...testCases, ...nestedDefaultTestCases])(
+    "forof variable declaration binding patterns (%p)",
+    ({ binding, value }) => {
+        util.testFunction`
         let ${allBindings};
         for (const ${binding} of [${value} as any]) {
             return { ${allBindings} };
         }
     `.expectToMatchJsResult();
-});
+    }
+);
 
 describe("array destructuring optimization", () => {
     // TODO: Try to generalize optimization logic between declaration and assignment and make more generic tests

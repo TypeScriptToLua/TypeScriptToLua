@@ -36,6 +36,21 @@ export function transformArrayBindingElement(
     }
 }
 
+// if identifier == nil then identifier = initializer end
+function transformDefaultValue(
+    context: TransformationContext,
+    identifier: lua.AssignmentLeftHandSideExpression,
+    initializer: ts.Expression
+): lua.Statement {
+    const { precedingStatements, result } = transformInPrecedingStatementScope(context, () =>
+        context.transformExpression(initializer)
+    );
+    return lua.createIfStatement(
+        lua.createBinaryExpression(identifier, lua.createNilLiteral(), lua.SyntaxKind.EqualityOperator),
+        lua.createBlock([...precedingStatements, lua.createAssignmentStatement(identifier, result)])
+    );
+}
+
 export function transformBindingPattern(
     context: TransformationContext,
     pattern: ts.BindingPattern,
@@ -44,10 +59,18 @@ export function transformBindingPattern(
 ): lua.Statement[] {
     const result: lua.Statement[] = [];
 
+    // Build the path to the table
+    const createTableExpression = () =>
+        propertyAccessStack.reduce(
+            (path, property) => lua.createTableIndexExpression(path, transformPropertyName(context, property)),
+            table
+        );
+
     for (const [index, element] of pattern.elements.entries()) {
         if (ts.isOmittedExpression(element)) continue;
 
-        if (ts.isArrayBindingPattern(element.name) || ts.isObjectBindingPattern(element.name)) {
+        const elementPattern = element.name;
+        if (ts.isArrayBindingPattern(elementPattern) || ts.isObjectBindingPattern(elementPattern)) {
             // nested binding pattern
             const propertyName = ts.isObjectBindingPattern(pattern)
                 ? element.propertyName
@@ -57,20 +80,33 @@ export function transformBindingPattern(
                 propertyAccessStack.push(propertyName);
             }
 
-            result.push(...transformBindingPattern(context, element.name, table, propertyAccessStack));
+            if (element.initializer) {
+                // The value needs a variable, to replace it with the default value if it is nil
+                const { precedingStatements, result: value } = transformInPrecedingStatementScope(
+                    context,
+                    createTableExpression
+                );
+                propertyAccessStack.pop();
+
+                const valueIdentifier = context.createTempNameForNode(elementPattern);
+                result.push(
+                    ...precedingStatements,
+                    lua.createVariableDeclarationStatement(valueIdentifier, value),
+                    transformDefaultValue(context, valueIdentifier, element.initializer),
+                    ...transformBindingPattern(context, elementPattern, valueIdentifier)
+                );
+            } else {
+                result.push(...transformBindingPattern(context, elementPattern, table, propertyAccessStack));
+            }
             continue;
         }
 
-        // Build the path to the table
-        const tableExpression = propertyAccessStack.reduce(
-            (path, property) => lua.createTableIndexExpression(path, transformPropertyName(context, property)),
-            table
-        );
+        const tableExpression = createTableExpression();
 
         // The identifier of the new variable
-        const variableName = transformIdentifier(context, element.name);
+        const variableName = transformIdentifier(context, elementPattern);
         // The field to extract
-        const elementName = element.propertyName ?? element.name;
+        const elementName = element.propertyName ?? elementPattern;
         const { precedingStatements, result: propertyName } = transformInPrecedingStatementScope(context, () =>
             transformPropertyName(context, elementName)
         );
@@ -133,18 +169,8 @@ export function transformBindingPattern(
 
         result.push(...createLocalOrExportedOrGlobalDeclaration(context, variableName, expression));
         if (element.initializer) {
-            const identifier = addExportToIdentifier(context, variableName);
-            const tsInitializer = element.initializer;
-            const { precedingStatements: initializerPrecedingStatements, result: initializer } =
-                transformInPrecedingStatementScope(context, () => context.transformExpression(tsInitializer));
             result.push(
-                lua.createIfStatement(
-                    lua.createBinaryExpression(identifier, lua.createNilLiteral(), lua.SyntaxKind.EqualityOperator),
-                    lua.createBlock([
-                        ...initializerPrecedingStatements,
-                        lua.createAssignmentStatement(identifier, initializer),
-                    ])
-                )
+                transformDefaultValue(context, addExportToIdentifier(context, variableName), element.initializer)
             );
         }
     }

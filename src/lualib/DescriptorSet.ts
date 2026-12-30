@@ -15,6 +15,9 @@ export function __TS__DescriptorSet(this: any, metatable: any, key: string, valu
                         throw `Cannot assign to read only property '${key}' of object '${this}'`;
                     }
 
+                    // An inherited data property is not changed, the object gets its own property instead
+                    if (descriptor.writable && metatable !== getmetatable(this)) break;
+
                     descriptor.value = value;
                 }
                 return;

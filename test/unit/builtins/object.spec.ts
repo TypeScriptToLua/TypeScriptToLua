@@ -285,6 +285,71 @@ describe("Object.defineProperty", () => {
             return [t1.getVal(), t2.getVal()];
         `.expectToMatchJsResult();
     });
+
+    // https://github.com/TypeScriptToLua/TypeScriptToLua/issues/1194
+    test("getter on prototype is not overwritten", () => {
+        util.testFunction`
+            class Test {}
+            Object.defineProperty(Test.prototype, "foo", { get: () => "getter" });
+            const instance: any = new Test();
+            try { instance.foo = "overwritten"; } catch {}
+            return instance.foo;
+        `.expectToMatchJsResult();
+    });
+
+    util.testEachVersion(
+        "accessors on prototype",
+        () => util.testFunction`
+            class Test {
+                value = "initial";
+            }
+            Object.defineProperty(Test.prototype, "foo", {
+                get(this: Test) { return this.value; },
+                set(this: Test, value: string) { this.value = value + " from setter"; },
+            });
+            class SubTest extends Test {}
+            const t1: any = new Test();
+            const t2: any = new Test();
+            const t3: any = new SubTest();
+            t1.foo = "t1";
+            t3.foo = "t3";
+            return [t1.foo, t2.foo, t3.foo];
+        `,
+        util.expectEachVersionExceptJit(builder => builder.expectToMatchJsResult())
+    );
+
+    test("accessor on prototype can be read from the prototype", () => {
+        util.testFunction`
+            class Test {}
+            Object.defineProperty(Test.prototype, "foo", { get: () => "getter" });
+            const descriptor = Object.getOwnPropertyDescriptor(Test.prototype, "foo");
+            return [(Test.prototype as any).foo, descriptor?.get !== undefined];
+        `.expectToMatchJsResult();
+    });
+
+    test("writable property on prototype is not shared by instances", () => {
+        util.testFunction`
+            class Test {
+                get accessor() { return true; }
+            }
+            Object.defineProperty(Test.prototype, "foo", { value: 1, writable: true });
+            const t1: any = new Test();
+            const t2: any = new Test();
+            t1.foo = 2;
+            return [t1.foo, t2.foo, (Test.prototype as any).foo];
+        `.expectToMatchJsResult();
+    });
+
+    test("read-only property on prototype", () => {
+        util.testFunction`
+            class Test {}
+            Object.defineProperty(Test.prototype, "foo", { value: 1, writable: false });
+            const instance: any = new Test();
+            let error = false;
+            try { instance.foo = 2; } catch { error = true; }
+            return [instance.foo, error];
+        `.expectToMatchJsResult();
+    });
 });
 
 describe("Object.getOwnPropertyDescriptor", () => {

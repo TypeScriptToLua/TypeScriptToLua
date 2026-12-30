@@ -521,6 +521,65 @@ test.each([
     util.testExpressionTemplate`${array}.includes(${includes}, ${fromIndex})`.expectToMatchJsResult();
 });
 
+describe.each([
+    "at(1.5)",
+    "at(-1.5)",
+    "at(-0.5)",
+    "at(-4.5)",
+    "at(NaN)",
+    "at(4)",
+    "at(-5)",
+    "at(Infinity)",
+    "at(-Infinity)",
+    "includes(2, 1.5)",
+    "includes(3, -2.5)",
+    "includes(1, NaN)",
+    "includes(1, -Infinity)",
+    "includes(1, Infinity)",
+    "indexOf(2, 1.5)",
+    "indexOf(3, -2.5)",
+    "indexOf(1, NaN)",
+    "indexOf(1, -Infinity)",
+    "indexOf(1, Infinity)",
+    "slice(1.5)",
+    "slice(-2.5)",
+    "slice(-0.5)",
+    "slice(NaN)",
+    "slice(0, 2.5)",
+    "slice(0, -1.5)",
+    "slice(0, NaN)",
+    "slice(-Infinity, Infinity)",
+])("array position is truncated and clamped (%s)", call => {
+    util.testEachVersion(
+        `[1, 2, 3, 4].${call}`,
+        () => util.testExpression`[1, 2, 3, 4].${call}`,
+        util.expectEachVersionExceptJit(builder => builder.expectToMatchJsResult())
+    );
+});
+
+describe.each([
+    "1.5",
+    "-2.5",
+    "NaN",
+    "-Infinity",
+    "Infinity",
+    "1, 1.5",
+    "1.5, 1, 8, 9",
+    "1, NaN",
+    "1, NaN, 8",
+    "0, Infinity",
+])("array.splice arguments are truncated and clamped (%s)", args => {
+    util.testEachVersion(
+        `[1, 2, 3, 4].splice(${args})`,
+        () => util.testFunction`
+                const array = [1, 2, 3, 4];
+                const removed = array.splice(${args});
+                return { array, removed };
+            `,
+        util.expectEachVersionExceptJit(builder => builder.expectToMatchJsResult())
+    );
+});
+
 test.each([
     { array: [] },
     { array: ["test1"] },

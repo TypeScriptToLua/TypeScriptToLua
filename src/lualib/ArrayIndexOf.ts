@@ -1,21 +1,11 @@
-export function __TS__ArrayIndexOf<T>(this: T[], searchElement: T, fromIndex = 0): number {
+import { __TS__NormalizePosition } from "./NormalizePosition";
+
+export function __TS__ArrayIndexOf<T>(this: T[], searchElement: T, fromIndex?: number): number {
     const len = this.length;
-    if (len === 0) {
-        return -1;
-    }
+    let k = fromIndex === undefined ? 0 : __TS__NormalizePosition(fromIndex, len);
+    if (k < 0) k += len;
 
-    if (fromIndex >= len) {
-        return -1;
-    }
-
-    if (fromIndex < 0) {
-        fromIndex = len + fromIndex;
-        if (fromIndex < 0) {
-            fromIndex = 0;
-        }
-    }
-
-    for (const i of $range(fromIndex + 1, len)) {
+    for (const i of $range(k + 1, len)) {
         if (this[i - 1] === searchElement) {
             return i - 1;
         }

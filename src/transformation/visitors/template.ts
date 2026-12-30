@@ -45,6 +45,12 @@ export const transformTemplateExpression: FunctionVisitor<ts.TemplateExpression>
         }
     }
 
+    const [firstPart] = parts;
+    if (parts.length === 1 && lua.isNumericLiteral(firstPart)) {
+        // There is no concatenation that would turn the number into a string
+        return lua.createCallExpression(lua.createIdentifier("tostring"), [firstPart]);
+    }
+
     return parts.reduce((prev, current) => lua.createBinaryExpression(prev, current, lua.SyntaxKind.ConcatOperator));
 };
 

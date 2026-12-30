@@ -31,6 +31,23 @@ export interface EmitFile extends BaseFile {
     outputPath: string;
 }
 
+export function printTracebackMap<T>(map: Record<number, T>, printValue: (value: T) => string): string {
+    const entries = Object.entries(map);
+    const lastLine = entries.length === 0 ? 0 : Number(entries[entries.length - 1][0]);
+
+    // A missing line costs "0," in the list, while a keyed entry adds at least '["1"] = '.
+    // Keep sparse maps for large unmapped sections, such as an inlined lualib.
+    if (lastLine > entries.length * 4) {
+        return "{" + entries.map(([line, value]) => `["${line}"] = ${printValue(value)}`).join(",") + "}";
+    }
+
+    const lines = new Array<string>(lastLine).fill("0");
+    for (const [line, value] of entries) {
+        lines[Number(line) - 1] = printValue(value);
+    }
+    return "{" + lines.join(",") + "}";
+}
+
 export const getConfigDirectory = (options: ts.CompilerOptions) =>
     options.configFilePath ? path.dirname(options.configFilePath) : process.cwd();
 

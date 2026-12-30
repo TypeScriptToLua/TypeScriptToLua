@@ -34,10 +34,17 @@ export function __TS__SourceMapTraceBack(this: void, fileName: string, sourceMap
                 return trace;
             }
 
+            const mappedLine = (file: string, line: string) => {
+                const map: SourceMap = globalThis.__TS__sourcemap[file];
+                // Stack frames capture digits as strings. Dense maps use one-based Lua indices
+                // and zero for gaps, while sparse and previously compiled maps use string keys.
+                const data = map?.[tonumber(line)!] ?? map?.[line];
+                return data === 0 ? undefined : data;
+            };
+
             const replacer = (file: string, srcFile: string, line: string) => {
-                const fileSourceMap: SourceMap = globalThis.__TS__sourcemap[file];
-                if (fileSourceMap !== undefined && fileSourceMap[line] !== undefined) {
-                    const data = fileSourceMap[line];
+                const data = mappedLine(file, line);
+                if (data !== undefined) {
                     if (typeof data === "number") {
                         return `${srcFile}:${data}`;
                     }
@@ -58,11 +65,10 @@ export function __TS__SourceMapTraceBack(this: void, fileName: string, sourceMap
             );
 
             const stringReplacer = (file: string, line: string) => {
-                const fileSourceMap: SourceMap = globalThis.__TS__sourcemap[file];
-                if (fileSourceMap !== undefined && fileSourceMap[line] !== undefined) {
+                const data = mappedLine(file, line);
+                if (data !== undefined) {
                     const chunkName = __TS__Match(file, '%[string "([^"]+)"%]')[0];
                     const [sourceName] = string.gsub(chunkName, ".lua$", ".ts");
-                    const data = fileSourceMap[line];
                     if (typeof data === "number") {
                         return `${sourceName}:${data}`;
                     }

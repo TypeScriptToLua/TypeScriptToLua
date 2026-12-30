@@ -62,3 +62,33 @@ test("should watch config file", async () => {
     forkWatchProcess(["--project", configFilePath]);
     await compileChangeAndCompare(configFilePath, '{ "tstl": { "luaTarget": "5.3" } }');
 });
+
+// https://github.com/TypeScriptToLua/TypeScriptToLua/issues/1575
+test("should keep lualib features of unchanged files with luaLibImport require-minimal", async () => {
+    const project = path.join(__dirname, "./watch-minimal-lualib");
+    const changedFile = path.join(project, "watch.ts");
+    const changedFileOut = path.join(project, "watch.lua");
+    const lualibBundle = path.join(project, "lualib_bundle.lua");
+
+    const originalContent = fs.readFileSync(changedFile, "utf8");
+    testsCleanup.push(() => {
+        fs.writeFileSync(changedFile, originalContent);
+        for (const file of [changedFileOut, path.join(project, "unchanged.lua"), lualibBundle]) {
+            fs.removeSync(file);
+        }
+    });
+
+    forkWatchProcess(["--project", project]);
+    await waitForFileExists(changedFileOut);
+
+    // The first change still emits every file, only later changes are incremental
+    for (const value of [2, 3]) {
+        fs.unlinkSync(changedFileOut);
+        fs.writeFileSync(changedFile, `export const keys = Object.keys({ x: ${value} });`);
+        await waitForFileExists(changedFileOut);
+    }
+
+    const lualib = fs.readFileSync(lualibBundle, "utf8");
+    expect(lualib).toContain("__TS__ObjectKeys = __TS__ObjectKeys");
+    expect(lualib).toContain("__TS__ArrayIndexOf = __TS__ArrayIndexOf");
+});

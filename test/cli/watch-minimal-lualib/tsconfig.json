@@ -1,0 +1,12 @@
+{
+    "compilerOptions": {
+        "target": "ESNext",
+        "lib": ["ESNext"],
+        "types": [],
+        "rootDir": "."
+    },
+    "tstl": {
+        "luaTarget": "JIT",
+        "luaLibImport": "require-minimal"
+    }
+}

@@ -171,8 +171,11 @@ function updateWatchCompilationHost(
 
         const configFileParsingDiagnostics: ts.Diagnostic[] = updateConfigFile(options);
 
+        // A bundle and a minimal lualib depend on every file, not only on the changed ones
+        const needsFullEmit = isBundleEnabled(options) || options.luaLibImport === tstl.LuaLibImportKind.RequireMinimal;
+
         let sourceFiles: ts.SourceFile[] | undefined;
-        if (!isBundleEnabled(options) && !hadErrorLastTime) {
+        if (!needsFullEmit && !hadErrorLastTime) {
             sourceFiles = [];
             while (true) {
                 const currentFile = builderProgram.getSemanticDiagnosticsOfNextAffectedFile();

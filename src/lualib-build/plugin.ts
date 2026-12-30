@@ -62,7 +62,8 @@ class LuaLibPlugin implements tstl.Plugin {
         const exportedLualibFeatures = new Map(result.map(f => [path.basename(f.fileName).split(".")[0], f.code]));
 
         // Figure out the order required in the bundle by recursively resolving all dependency features
-        const allFeatures = Object.values(LuaLibFeature) as LuaLibFeature[];
+        // NumberParseInt and NumberParseFloat alias the global parsers.
+        const allFeatures = Array.from(new Set(Object.values(LuaLibFeature)));
         const luaTarget = options.luaTarget ?? tstl.LuaTarget.Universal;
         const orderedFeatures = resolveRecursiveLualibFeatures(allFeatures, luaTarget, emitHost, luaLibModuleInfo);
 

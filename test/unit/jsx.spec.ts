@@ -302,6 +302,40 @@ describe("jsx", () => {
             .setOptions({ jsxFactory: "createElement", noImplicitSelf: true })
             .expectToMatchJsResult();
     });
+    test.each([
+        {
+            name: "@noSelf namespace",
+            header: `/** @noSelf */ namespace MyLib {
+                export function myCreate(tag: any, props: any, ...children: any[]) {
+                    return { tag: typeof tag, props, children };
+                }
+            }`,
+            options: { jsxFactory: "MyLib.myCreate" },
+        },
+        {
+            name: "this: void",
+            header: `function myCreate(this: void, tag: any, props: any, ...children: any[]) {
+                return { tag: typeof tag, props, children };
+            }`,
+            options: { jsxFactory: "myCreate" },
+        },
+        {
+            name: "this parameter and noImplicitSelf",
+            header: `const MyLib = {
+                myCreate(this: any, tag: any, props: any, ...children: any[]) {
+                    return { tag: typeof tag, props, children };
+                }
+            };`,
+            options: { jsxFactory: "MyLib.myCreate", noImplicitSelf: true },
+        },
+    ])("custom JSX factory respects its self parameter ($name)", ({ header, options }) => {
+        testJsx`
+            return <a foo="bar"><b>c</b><></></a>
+        `
+            .setTsHeader(header + "function MyFragment() {}")
+            .setOptions({ jsxFragmentFactory: "MyFragment", ...options })
+            .expectToMatchJsResult();
+    });
     test("custom fragment factory", () => {
         testJsx`
             return <><b>c</b></>

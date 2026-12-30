@@ -25,6 +25,13 @@ declare module "typescript" {
         getElementTypeOfArrayType(type: Type): Type | undefined;
         getContextualTypeForObjectLiteralElement(element: ObjectLiteralElementLike): Type | undefined;
 
+        resolveName(
+            name: string,
+            location: Node | undefined,
+            meaning: SymbolFlags,
+            excludeGlobals: boolean
+        ): Symbol | undefined;
+
         isTupleType(type: Type): boolean;
         isArrayType(type: Type): boolean;
     }

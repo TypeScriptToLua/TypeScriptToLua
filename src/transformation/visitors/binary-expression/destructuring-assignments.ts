@@ -1,5 +1,5 @@
 import * as ts from "typescript";
-import { transformBinaryOperation } from ".";
+import { createShortCircuitBinaryExpressionPrecedingStatements, transformBinaryOperation } from ".";
 import * as lua from "../../../LuaAST";
 import { assertNever, cast } from "../../../utils";
 import { TransformationContext } from "../../context";
@@ -8,11 +8,7 @@ import { transformInPrecedingStatementScope } from "../../utils/preceding-statem
 import { isArrayType, isAssignmentPattern } from "../../utils/typescript";
 import { moveToPrecedingTemp } from "../expression-list";
 import { transformPropertyName } from "../literal";
-import {
-    transformAssignment,
-    transformAssignmentLeftHandSideExpression,
-    transformAssignmentStatement,
-} from "./assignments";
+import { transformAssignment, transformAssignmentStatement } from "./assignments";
 
 export function isArrayLength(
     context: TransformationContext,
@@ -199,36 +195,34 @@ function transformShorthandPropertyAssignment(
     node: ts.ShorthandPropertyAssignment,
     root: lua.Expression
 ): lua.Statement[] {
-    const result: lua.Statement[] = [];
-    const assignmentVariableName = transformAssignmentLeftHandSideExpression(context, node.name);
-    const extractionIndex = lua.createStringLiteral(node.name.text);
-    const variableExtractionAssignmentStatements = transformAssignment(
-        context,
-        node.name,
-        lua.createTableIndexExpression(root, extractionIndex)
-    );
+    const value = lua.createTableIndexExpression(root, lua.createStringLiteral(node.name.text));
 
-    result.push(...variableExtractionAssignmentStatements);
-
-    const defaultInitializer = node.objectAssignmentInitializer
-        ? context.transformExpression(node.objectAssignmentInitializer)
-        : undefined;
-
+    const defaultInitializer = node.objectAssignmentInitializer;
     if (defaultInitializer) {
-        const nilCondition = lua.createBinaryExpression(
-            assignmentVariableName,
-            lua.createNilLiteral(),
-            lua.SyntaxKind.EqualityOperator
+        const { precedingStatements: defaultPrecedingStatements, result: defaultValue } =
+            transformInPrecedingStatementScope(context, () => context.transformExpression(defaultInitializer));
+
+        // The default value can read the variable, so get the final value before assigning it
+        const valueOrDefault = createShortCircuitBinaryExpressionPrecedingStatements(
+            context,
+            value,
+            defaultValue,
+            defaultPrecedingStatements,
+            ts.SyntaxKind.QuestionQuestionToken
         );
-
-        const assignmentStatements = transformAssignment(context, node.name, defaultInitializer);
-
-        const ifBlock = lua.createBlock(assignmentStatements);
-
-        result.push(lua.createIfStatement(nilCondition, ifBlock, undefined, node));
+        // Limit the scope of the temporary variable, Lua allows only 200 local variables per function
+        return [
+            lua.createDoStatement(
+                [
+                    ...valueOrDefault.precedingStatements,
+                    ...transformAssignment(context, node.name, valueOrDefault.result),
+                ],
+                node
+            ),
+        ];
     }
 
-    return result;
+    return transformAssignment(context, node.name, value);
 }
 
 function transformPropertyAssignment(

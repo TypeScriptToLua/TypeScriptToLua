@@ -129,6 +129,10 @@ export const transformIdentifierExpression: FunctionVisitor<ts.Identifier> = (no
         return lua.createNilLiteral(node);
     }
 
-    const symbol = context.checker.getSymbolAtLocation(node);
+    // In `({ x } = y)` the name is both a property and a variable, get the variable
+    const symbol =
+        node.parent && ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node
+            ? context.checker.getShorthandAssignmentValueSymbol(node.parent)
+            : context.checker.getSymbolAtLocation(node);
     return transformIdentifierWithSymbol(context, node, symbol);
 };

@@ -5,6 +5,7 @@ import { FunctionVisitor, TransformationContext } from "../context";
 import { unsupportedForTarget, unsupportedForTargetButOverrideAvailable } from "../utils/diagnostics";
 import { createUnpackCall } from "../utils/lua-ast";
 import { transformLuaLibFunction } from "../utils/lualib";
+import { transformInPrecedingStatementScope } from "../utils/preceding-statements";
 import { findTryScopesBefore, Scope, ScopeType } from "../utils/scope";
 import { isInAsyncFunction, isInGeneratorFunction } from "../utils/typescript";
 import { wrapInAsyncAwaiter } from "./async-await";
@@ -13,6 +14,7 @@ import { transformScopeBlock } from "./block";
 import { transformIdentifier } from "./identifier";
 import { isInMultiReturnFunction } from "./language-extensions/multi";
 import { createReturnStatement } from "./return";
+import { transformBindingPattern } from "./variable-declaration";
 
 const transformAsyncTry: FunctionVisitor<ts.TryStatement> = (statement, context) => {
     const [tryBlock, tryScope] = transformScopeBlock(context, statement.tryBlock, ScopeType.Try);
@@ -323,9 +325,22 @@ function transformCatchClause(
 ): [lua.FunctionExpression, Scope] {
     const [catchBlock, catchScope] = transformScopeBlock(context, catchClause.block, ScopeType.Catch);
 
-    const catchParameter = catchClause.variableDeclaration
-        ? transformIdentifier(context, catchClause.variableDeclaration.name as ts.Identifier)
-        : undefined;
+    const catchVariable = catchClause.variableDeclaration?.name;
+    let catchParameter: lua.Identifier | undefined;
+    if (catchVariable && ts.isIdentifier(catchVariable)) {
+        catchParameter = transformIdentifier(context, catchVariable);
+    } else if (catchVariable) {
+        // catch ({ message }) { ... }
+        const parameter = context.createTempNameForNode(catchVariable);
+        // The variables belong to the catch scope, otherwise they become globals at the top level of a script
+        context.pushScope(ScopeType.Catch, catchClause);
+        const { precedingStatements, result: bindings } = transformInPrecedingStatementScope(context, () =>
+            transformBindingPattern(context, catchVariable, parameter)
+        );
+        context.popScope();
+        catchBlock.statements.unshift(...precedingStatements, ...bindings);
+        catchParameter = parameter;
+    }
     const catchFunction = lua.createFunctionExpression(
         catchBlock,
         catchParameter ? [lua.cloneIdentifier(catchParameter)] : []

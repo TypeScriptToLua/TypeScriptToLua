@@ -11,6 +11,7 @@ import {
     isMultiFunctionCall,
     isMultiReturnType,
     isInMultiReturnFunction,
+    isInGetAccessor,
     canBeMultiReturnType,
 } from "./language-extensions/multi";
 import { invalidMultiFunctionReturnType } from "../utils/diagnostics";
@@ -32,7 +33,8 @@ function transformExpressionsInReturn(context: TransformationContext, node: ts.E
                 context.diagnostics.push(invalidMultiFunctionReturnType(innerNode));
             }
 
-            return transformArguments(context, innerNode.arguments);
+            const values = transformArguments(context, innerNode.arguments);
+            return isInGetAccessor(innerNode) ? [wrapInTable(...values)] : values;
         }
     } else if (isInMultiReturnFunction(context, innerNode) && isMultiReturnType(expressionType)) {
         // Unpack objects typed as LuaMultiReturn

@@ -43,9 +43,15 @@ export function isMultiFunctionNode(context: TransformationContext, node: ts.Nod
     );
 }
 
+export function isInGetAccessor(node: ts.Node): boolean {
+    const declaration = findFirstNodeAbove(node, ts.isFunctionLike);
+    return declaration !== undefined && ts.isGetAccessor(declaration);
+}
+
 export function isInMultiReturnFunction(context: TransformationContext, node: ts.Node) {
     const declaration = findFirstNodeAbove(node, ts.isFunctionLike);
-    if (!declaration) {
+    // Lua only keeps the first value a getter returns, so getters return a table instead of multiple values
+    if (!declaration || ts.isGetAccessor(declaration)) {
         return false;
     }
     const signature = context.checker.getSignatureFromDeclaration(declaration);

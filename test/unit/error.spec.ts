@@ -85,6 +85,19 @@ test.each([
     `.expectToMatchJsResult();
 });
 
+test("destructuring in catch clause at the top level of a script", () => {
+    util.testModule`
+        let code = 1;
+        try {
+            throw { code: 5 };
+        } catch ({ code }: any) {
+            code = 6;
+        }
+    `
+        .setLuaFactory(code => `${code}\nreturn code`)
+        .expectToEqual(1);
+});
+
 test("return from try", () => {
     util.testFunction`
         function foobar() {

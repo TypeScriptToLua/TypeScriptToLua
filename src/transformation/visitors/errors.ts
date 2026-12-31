@@ -332,9 +332,12 @@ function transformCatchClause(
     } else if (catchVariable) {
         // catch ({ message }) { ... }
         const parameter = context.createTempNameForNode(catchVariable);
+        // The variables belong to the catch scope, otherwise they become globals at the top level of a script
+        context.pushScope(ScopeType.Catch, catchClause);
         const { precedingStatements, result: bindings } = transformInPrecedingStatementScope(context, () =>
             transformBindingPattern(context, catchVariable, parameter)
         );
+        context.popScope();
         catchBlock.statements.unshift(...precedingStatements, ...bindings);
         catchParameter = parameter;
     }

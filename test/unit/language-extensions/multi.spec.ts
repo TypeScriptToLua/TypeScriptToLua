@@ -402,3 +402,117 @@ test("LuaMultiReturn in LuaIterable intersection (#1591)", () => {
 
     expect(lua).toContain("a, b");
 });
+
+// https://github.com/TypeScriptToLua/TypeScriptToLua/issues/1542
+describe("LuaMultiReturn getter (#1542)", () => {
+    const getterClass = `
+        function multi(this: void) {
+            return $multi(1, 2);
+        }
+
+        class Test {
+            get direct(): LuaMultiReturn<[number, number]> {
+                return $multi(1, 2);
+            }
+
+            get inferred() {
+                return $multi(1, 2);
+            }
+
+            static get static() {
+                return $multi(1, 2);
+            }
+
+            get forwardedCall() {
+                return multi();
+            }
+
+            get forwardedGetter() {
+                return this.direct;
+            }
+
+            get fromTry() {
+                try {
+                    return $multi(1, 2);
+                } finally {
+                }
+            }
+
+            get forwardedCallFromTry() {
+                try {
+                    return multi();
+                } finally {
+                }
+            }
+
+            method() {
+                return this.direct;
+            }
+        }
+
+        const test = new Test();
+    `;
+
+    test.each([
+        "test.direct",
+        "test.inferred",
+        "Test.static",
+        "test.forwardedCall",
+        "test.forwardedGetter",
+        "test.fromTry",
+        "test.forwardedCallFromTry",
+        "test.method()",
+    ])("destructuring (%s)", expression => {
+        util.testFunction`
+            ${getterClass}
+            const [a, b] = ${expression};
+            return [a, b];
+        `
+            .withLanguageExtensions()
+            .expectToEqual([1, 2]);
+    });
+
+    test("destructuring assignment", () => {
+        util.testFunction`
+            ${getterClass}
+            let a: number, b: number;
+            [a, b] = test.direct;
+            return [a, b];
+        `
+            .withLanguageExtensions()
+            .expectToEqual([1, 2]);
+    });
+
+    test("element access", () => {
+        util.testFunction`
+            ${getterClass}
+            return test.direct[1];
+        `
+            .withLanguageExtensions()
+            .expectToEqual(2);
+    });
+
+    test("spread", () => {
+        util.testFunction`
+            ${getterClass}
+            return [0, ...test.direct];
+        `
+            .withLanguageExtensions()
+            .expectToEqual([0, 1, 2]);
+    });
+
+    test("function inside of a getter still returns multiple values", () => {
+        util.testFunction`
+            class Test {
+                get value() {
+                    const inner = () => $multi(1, 2);
+                    const [a, b] = inner();
+                    return a + b;
+                }
+            }
+            return new Test().value;
+        `
+            .withLanguageExtensions()
+            .expectToEqual(3);
+    });
+});

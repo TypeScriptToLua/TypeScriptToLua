@@ -188,6 +188,26 @@ describe("array.length", () => {
             `.expectToMatchJsResult();
         });
 
+        // https://github.com/TypeScriptToLua/TypeScriptToLua/issues/1800
+        test.each(["statement", "expression"])(
+            "compound assignment evaluates target expression once (%s, #1800)",
+            form => {
+                util.testFunction`
+                    let calls = 0;
+                    const list = [1, 2];
+                    function get() {
+                        calls++;
+                        return { list };
+                    }
+                    ${
+                        form === "statement"
+                            ? "get().list.length -= 1; return { calls, length: list.length };"
+                            : "const result = (get().list.length -= 1); return { calls, result, length: list.length };"
+                    }
+                `.expectToMatchJsResult();
+            }
+        );
+
         test("as standalone compound assignment (#1395)", () => {
             util.testFunction`
                 const arr = [1,2,3,4];

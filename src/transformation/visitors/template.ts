@@ -45,7 +45,8 @@ export const transformTemplateExpression: FunctionVisitor<ts.TemplateExpression>
         }
     }
 
-    return parts.reduce((prev, current) => lua.createBinaryExpression(prev, current, lua.SyntaxKind.ConcatOperator));
+    // Concatenation is right associative in Lua, building it from the right avoids nested parentheses
+    return parts.reduceRight((right, left) => lua.createBinaryExpression(left, right, lua.SyntaxKind.ConcatOperator));
 };
 
 export const transformTaggedTemplateExpression: FunctionVisitor<ts.TaggedTemplateExpression> = (

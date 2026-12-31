@@ -11,6 +11,28 @@ test.each([
     util.testExpressionTemplate`\`\${${a}} \${${b}} test \${${c}}\``.expectToMatchJsResult();
 });
 
+// https://github.com/TypeScriptToLua/TypeScriptToLua/issues/1463
+test("template literal does not nest concatenations (#1463)", () => {
+    util.testFunction`
+        const [a, b, c] = ["x", "y", "z"];
+        return \`<\${a},\${b},\${c}>\`;
+    `
+        .tap(builder => expect(builder.getMainLuaCodeChunk()).toContain('"<" .. a .. "," .. b .. "," .. c .. ">"'))
+        .expectToMatchJsResult();
+});
+
+test("template literal evaluates expressions in order", () => {
+    util.testFunction`
+        const calls: number[] = [];
+        const call = (value: number) => {
+            calls.push(value);
+            return value;
+        };
+        const result = \`\${call(1)}-\${call(2)}-\${call(3)}\`;
+        return { calls, result };
+    `.expectToMatchJsResult();
+});
+
 test.each(["a++", "a--", "--a", "++a"])("template literal with expression (%p)", expression => {
     util.testFunction`
         let a = 3;

@@ -137,7 +137,7 @@ function transformCompoundAssignment(
                             rightPrecedingStatements
                         ),
                     ],
-                    result: left,
+                    result: accessExpression,
                 };
             }
             // local ____tmp = ____obj[____index] ${replacementOperator} ${right};
@@ -383,7 +383,14 @@ function transformCompoundLengthSetter(
         context,
         () => context.transformExpression(rhs)
     );
-    const table = context.transformExpression(lhs.expression);
+    let table = context.transformExpression(lhs.expression);
+    let tableDeclaration: lua.Statement | undefined;
+    if (isLuaExpressionWithSideEffect(table)) {
+        const tableIdentifier = context.createTempNameForLuaExpression(table);
+        tableDeclaration = lua.createVariableDeclarationStatement(tableIdentifier, table, lhs.expression);
+        table = lua.cloneIdentifier(tableIdentifier, lhs.expression);
+    }
+
     const lengthExpression = lua.createUnaryExpression(table, lua.SyntaxKind.LengthOperator, lhs);
     const { precedingStatements, result: operatorExpression } = transformBinaryOperation(
         context,
@@ -398,5 +405,8 @@ function transformCompoundLengthSetter(
         transformLuaLibFunction(context, LuaLibFeature.ArraySetLength, node, table, operatorExpression)
     );
 
-    return { precedingStatements, result: arrayLengthAssignment };
+    return {
+        precedingStatements: tableDeclaration ? [tableDeclaration, ...precedingStatements] : precedingStatements,
+        result: arrayLengthAssignment,
+    };
 }

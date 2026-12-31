@@ -507,6 +507,22 @@ test.each([
     `.expectToMatchJsResult();
 });
 
+// https://github.com/TypeScriptToLua/TypeScriptToLua/issues/1800
+test.each(["??=", "||=", "&&="])(
+    "logical compound assignment expression evaluates target once (%s, #1800)",
+    operator => {
+        util.testFunction`
+        let calls = 0;
+        function get() {
+            calls++;
+            return { value: undefined as number | undefined };
+        }
+        const x = (get().value ${operator} 1);
+        return { calls, x };
+    `.expectToMatchJsResult();
+    }
+);
+
 // https://github.com/TypeScriptToLua/TypeScriptToLua/issues/1412
 test("invalid assignment to call expression (#1412)", () => {
     util.testFunction`

@@ -5,9 +5,10 @@ import { TransformationContext } from "../context";
 import { unsupportedProperty } from "../utils/diagnostics";
 import { LuaLibFeature, transformLuaLibFunction } from "../utils/lualib";
 import { transformArguments, transformCallAndArguments } from "../visitors/call";
-import { expressionResultIsUsed, typeAlwaysHasSomeOfFlags } from "../utils/typescript";
+import { expressionResultIsUsed, isAlwaysArrayType, typeAlwaysHasSomeOfFlags } from "../utils/typescript";
 import { moveToPrecedingTemp } from "../visitors/expression-list";
 import { isUnpackCall, wrapInTable } from "../utils/lua-ast";
+import { transformInPrecedingStatementScope } from "../utils/preceding-statements";
 
 export function transformArrayConstructorCall(
     context: TransformationContext,
@@ -42,6 +43,55 @@ function createTableLengthExpression(context: TransformationContext, expression:
     }
 }
 
+function readsGetter(
+    context: TransformationContext,
+    node: ts.PropertyAccessExpression | ts.ElementAccessExpression
+): boolean {
+    const isGetter = (symbol: ts.Symbol | undefined) => symbol?.declarations?.some(ts.isGetAccessor) ?? false;
+
+    if (ts.isPropertyAccessExpression(node)) {
+        return isGetter(context.checker.getSymbolAtLocation(node.name));
+    }
+
+    // The key can be a constant or one of several names, so look the property up by the type of the key
+    const objectType = context.checker.getNonNullableType(context.checker.getTypeAtLocation(node.expression));
+    const keyType = context.checker.getTypeAtLocation(node.argumentExpression);
+    return (keyType.isUnion() ? keyType.types : [keyType]).some(
+        type => type.isStringLiteral() && isGetter(objectType.getProperty(type.value))
+    );
+}
+
+/**
+ * Whether evaluating the node can call a function, which could change the array that is being pushed to.
+ */
+function canCallFunction(context: TransformationContext, node: ts.Node): boolean {
+    if (ts.isFunctionLike(node)) {
+        // Creating a function does not call it
+        return false;
+    }
+
+    if (
+        ts.isCallExpression(node) ||
+        ts.isNewExpression(node) ||
+        ts.isTaggedTemplateExpression(node) ||
+        ts.isAwaitExpression(node) ||
+        ts.isYieldExpression(node)
+    ) {
+        return true;
+    }
+
+    if (ts.isSpreadElement(node) && !isAlwaysArrayType(context, context.checker.getTypeAtLocation(node.expression))) {
+        // Spreading anything but an array calls its iterator
+        return true;
+    }
+
+    if ((ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) && readsGetter(context, node)) {
+        return true;
+    }
+
+    return ts.forEachChild(node, child => canCallFunction(context, child)) ?? false;
+}
+
 /**
  * Optimized single element Array.push
  *
@@ -49,6 +99,31 @@ function createTableLengthExpression(context: TransformationContext, expression:
  * return (#array + 1)
  */
 function transformSingleElementArrayPush(
+    context: TransformationContext,
+    node: ts.CallExpression,
+    calledMethod: ts.PropertyAccessExpression,
+    caller: lua.Expression,
+    param: lua.Expression
+): lua.Expression {
+    if (!canCallFunction(context, node.arguments[0])) {
+        return transformArrayAppend(context, node, caller, param);
+    }
+
+    // Lua evaluates #array before el, so el has to be evaluated first in case it changes the array
+    const { precedingStatements, result } = transformInPrecedingStatementScope(context, () => {
+        const array = moveToPrecedingTemp(context, caller, calledMethod.expression);
+        const element = moveToPrecedingTemp(context, param);
+        return transformArrayAppend(context, node, array, element);
+    });
+
+    // Limit the scope of the temps if possible, a Lua function can only have 200 local variables
+    context.addPrecedingStatements(
+        expressionResultIsUsed(node) ? precedingStatements : lua.createDoStatement(precedingStatements, node)
+    );
+    return result;
+}
+
+function transformArrayAppend(
     context: TransformationContext,
     node: ts.CallExpression,
     caller: lua.Expression,
@@ -109,7 +184,7 @@ export function transformArrayPrototypeCall(
                     );
                 }
                 if (!lua.isDotsLiteral(param)) {
-                    return transformSingleElementArrayPush(context, node, caller, param);
+                    return transformSingleElementArrayPush(context, node, calledMethod, caller, param);
                 }
             }
 

@@ -1054,3 +1054,53 @@ test("customName import specifier from declarations", () => {
     expect(mainFile.lua).toContain("myimport.Test2");
     expect(mainFile.lua).not.toContain("Test(");
 });
+
+describe("ambient declarations nested in declare blocks (#660)", () => {
+    test("declare global members are treated as ambient and not renamed", () => {
+        util.testModule`
+            declare global {
+                const _G: Record<string, string>;
+            }
+
+            _G.foo = "bar";
+            export const result = _G.foo;
+        `.expectToEqual({ result: "bar" });
+    });
+
+    test("declare global member keeps its name in the output", () => {
+        util.testModule`
+            declare global {
+                const _G: any;
+            }
+
+            _G.foo = "bar";
+            export {};
+        `.tap(builder => {
+            const lua = builder.getMainLuaCodeChunk();
+            expect(lua).toContain("_G.foo");
+            expect(lua).not.toContain("_____G");
+        });
+    });
+
+    test("invalid lua identifier declared in declare global is reported", () => {
+        util.testModule`
+            declare global {
+                const $foo: any;
+            }
+
+            $foo.bar();
+            export {};
+        `.expectToHaveDiagnostics([invalidAmbientIdentifierName.code]);
+    });
+
+    test("non-ambient identifier with a builtin name is still renamed", () => {
+        util.testModule`
+            const _G = "bar";
+            export const result = _G;
+        `
+            .tap(builder => {
+                expect(builder.getMainLuaCodeChunk()).toContain("_____G");
+            })
+            .expectToEqual({ result: "bar" });
+    });
+});

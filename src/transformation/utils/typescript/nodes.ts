@@ -15,7 +15,20 @@ export function isDestructuringAssignment(node: ts.Node): node is ts.Destructuri
 }
 
 export function isAmbientNode(node: ts.Declaration): boolean {
-    return (ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Ambient) !== 0;
+    if ((ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Ambient) !== 0) {
+        return true;
+    }
+
+    // A declaration nested inside a `declare global`, `declare namespace` or `declare module` block is
+    // ambient too, but the `declare` modifier lives on the enclosing block rather than the declaration
+    // itself, so walk up to find such a parent.
+    return (
+        findFirstNodeAbove(
+            node,
+            (n): n is ts.ModuleDeclaration =>
+                ts.isModuleDeclaration(n) && (ts.getCombinedModifierFlags(n) & ts.ModifierFlags.Ambient) !== 0
+        ) !== undefined
+    );
 }
 
 export function isInDestructingAssignment(node: ts.Node): boolean {
